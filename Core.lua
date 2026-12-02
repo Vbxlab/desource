@@ -57,50 +57,62 @@ function DESource:BuildItemIndex()
     end
 
     -- Collect numeric item IDs from price DB that need indexing
-    local toProcess = {}
-    for dbKey, _ in pairs(db.db) do
-        if dbKey:match("^%d+$") then
-            local itemID = tonumber(dbKey)
-            if itemID and not DESource.itemIndex[itemID] then
-                table.insert(toProcess, itemID)
+    if not DESource.pendingQueue then
+        DESource.pendingQueue = {}
+        for dbKey, _ in pairs(db.db) do
+            if dbKey:match("^%d+$") then
+                local itemID = tonumber(dbKey)
+                if itemID and not DESource.itemIndex[itemID] then
+                    table.insert(DESource.pendingQueue, itemID)
+                end
             end
         end
+        DESource:Debug("Queued " .. #DESource.pendingQueue .. " items for indexing")
     end
 
-    if #toProcess == 0 then return end
+    -- Process a small batch per call to avoid freezing the client
+    local BATCH_SIZE = 50
+    local processed = 0
 
-    DESource:Debug("Processing " .. #toProcess .. " items for indexing")
-
-    local indexed = 0
-    local stillPending = 0
-
-    for _, itemID in ipairs(toProcess) do
-        -- Try sync GetItemInfo first
-        local name, link, quality, _, _, typeID, _, _, _ = C_Item.GetItemInfo(itemID)
-        if name and typeID then
-            DESource:TryIndexItem(itemID, name, link, quality, typeID)
-            indexed = indexed + 1
-        else
-            -- Not cached, request async load
-            local item = Item:CreateFromItemID(itemID)
-            if item and not item:IsItemEmpty() then
-                item:ContinueOnItemLoad(function()
-                    local n, l, q, _, _, t, _, _, _ = C_Item.GetItemInfo(itemID)
-                    if n and t then
-                        DESource:TryIndexItem(itemID, n, l, q, t)
-                        if DESource.mainFrame and DESource.mainFrame:IsShown() then
-                            DESource:RefreshResults()
-                        end
-                    end
-                end)
-                stillPending = stillPending + 1
+    while #DESource.pendingQueue > 0 and processed < BATCH_SIZE do
+        local itemID = table.remove(DESource.pendingQueue, 1)
+        if itemID and not DESource.itemIndex[itemID] then
+            -- Try sync GetItemInfo first
+            local name, link, quality, _, _, typeID, _, _, _ = C_Item.GetItemInfo(itemID)
+            if name and typeID then
+                DESource:TryIndexItem(itemID, name, link, quality, typeID)
             else
-                DESource:Debug("Item " .. itemID .. " does not exist")
+                -- Not cached, request async load
+                local item = Item:CreateFromItemID(itemID)
+                if item and not item:IsItemEmpty() then
+                    item:ContinueOnItemLoad(function()
+                        local n, l, q, _, _, t, _, _, _ = C_Item.GetItemInfo(itemID)
+                        if n and t then
+                            DESource:TryIndexItem(itemID, n, l, q, t)
+                            if DESource.mainFrame and DESource.mainFrame:IsShown() then
+                                DESource:RefreshResults()
+                            end
+                        end
+                    end)
+                else
+                    DESource:Debug("Item " .. itemID .. " does not exist")
+                end
             end
         end
+        processed = processed + 1
     end
 
-    DESource:Debug("Indexed " .. indexed .. " new items, " .. stillPending .. " pending")
+    -- If more items pending, schedule next batch
+    if #DESource.pendingQueue > 0 then
+        if C_Timer then
+            C_Timer.After(0.1, function() DESource:BuildItemIndex() end)
+        end
+    else
+        DESource:Debug("Indexing complete")
+        if DESource.mainFrame and DESource.mainFrame:IsShown() then
+            DESource:RefreshResults()
+        end
+    end
 end
 
 -- Index a single item if disenchantable
