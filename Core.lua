@@ -151,7 +151,8 @@ local pollFrame = CreateFrame("Frame")
 pollFrame:Hide()
 pollFrame:SetScript("OnUpdate", function(self, elapsed)
     if not searchState.running then return end
-
+    -- Guard: vanilla AH functions may be nil if AH not ready
+    if not GetNumAuctionItems then return end
     local numItems = GetNumAuctionItems("list")
     if numItems > 0 then
         -- Collect new results
