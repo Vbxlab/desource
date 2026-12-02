@@ -225,9 +225,9 @@ function DESource:StartNextSearch()
  -- searchString, minLevel, maxLevel, page, nil, quality, isExact, itemClassFilters
     local itemClassFilters = nil
     if source.classID == Enum.ItemClass.Armor then
-        itemClassFilters = {1, nil, nil}
+        itemClassFilters = {Enum.ItemClass.Armor, nil, nil}
     elseif source.classID == Enum.ItemClass.Weapon then
-        itemClassFilters = {2, nil, nil}
+        itemClassFilters = {Enum.ItemClass.Weapon, nil, nil}
     end
     QueryAuctionItems("", source.itemLevelMin, source.itemLevelMax, 0, nil, source.quality, false, false, itemClassFilters)
 end
@@ -239,9 +239,9 @@ function DESource:StartNextSearchPage()
     searchState.currentPage = page
     local itemClassFilters = nil
     if source.classID == Enum.ItemClass.Armor then
-        itemClassFilters = {1, nil, nil}
+        itemClassFilters = {Enum.ItemClass.Armor, nil, nil}
     elseif source.classID == Enum.ItemClass.Weapon then
-        itemClassFilters = {2, nil, nil}
+        itemClassFilters = {Enum.ItemClass.Weapon, nil, nil}
     end
     QueryAuctionItems("", source.itemLevelMin, source.itemLevelMax, page, nil, source.quality, false, false, itemClassFilters)
 end
