@@ -116,16 +116,18 @@ function DESource:BuildItemIndex()
                 if #DESource.pendingQueue == 0 then
                     self:Hide()
                     DESource:Debug("Indexing complete")
-                    local deCount = 0
-                    if DESource.itemIndex then
+                    if DESource and DESource.itemIndex then
+                        local deCount = 0
                         for _, item in pairs(DESource.itemIndex) do
                             if item.classID == Enum.ItemClass.Armor or item.classID == Enum.ItemClass.Weapon then
                                 deCount = deCount + 1
                             end
                         end
+                        print("|cFF66CCFF[DESource]|r Indexing complete: " .. DESource:CountIndexed() .. " items (" .. deCount .. " disenchantable)")
+                    else
+                        print("|cFF66CCFF[DESource]|r Indexing complete but DESource not ready")
                     end
-                    print("|cFF66CCFF[DESource]|r Indexing complete: " .. DESource:CountIndexed() .. " items (" .. deCount .. " disenchantable)")
-                    if DESource.mainFrame and DESource.mainFrame:IsShown() then
+                    if DESource and DESource.mainFrame and DESource.mainFrame:IsShown() then
                         DESource:RefreshResults()
                     end
                 end
