@@ -187,8 +187,26 @@ function DESource:StartNextSearch()
     local source = searchState.currentSources[searchState.currentIndex]
     if not source then return end
     searchState.currentPage = 0
-    QueryAuctionItems("", source.itemLevelMin, source.itemLevelMax, 0, nil, source.quality, false, false,
-        source.classID == Enum.ItemClass.Armor and {1, nil, nil} or {2, nil, nil})
+    -- Use Auctionator's wrapper instead of raw QueryAuctionItems (which may be nil)
+    if Auctionator and Auctionator.AH and Auctionator.AH.QueryAuctionItems then
+        Auctionator.AH.QueryAuctionItems({
+            searchString = "",
+            minLevel = source.itemLevelMin,
+            maxLevel = source.itemLevelMax,
+            quality = source.quality,
+            isExact = false,
+            itemClassFilters = source.classID == Enum.ItemClass.Armor and {1, nil, nil} or {2, nil, nil},
+        })
+    else
+        -- Fallback: try raw QueryAuctionItems
+        if QueryAuctionItems then
+            QueryAuctionItems("", source.itemLevelMin, source.itemLevelMax, 0, nil, source.quality, false, false,
+                source.classID == Enum.ItemClass.Armor and {1, nil, nil} or {2, nil, nil})
+        else
+            DESource:Print("AH search not available")
+            searchState.running = false
+        end
+    end
 end
 
 function DESource:StartNextSearchPage()
@@ -196,8 +214,19 @@ function DESource:StartNextSearchPage()
     if not source then return end
     local page = (searchState.currentPage or 0) + 1
     searchState.currentPage = page
-    QueryAuctionItems("", source.itemLevelMin, source.itemLevelMax, page, nil, source.quality, false, false,
-        source.classID == Enum.ItemClass.Armor and {1, nil, nil} or {2, nil, nil})
+    if Auctionator and Auctionator.AH and Auctionator.AH.QueryAuctionItems then
+        Auctionator.AH.QueryAuctionItems({
+            searchString = "",
+            minLevel = source.itemLevelMin,
+            maxLevel = source.itemLevelMax,
+            quality = source.quality,
+            isExact = false,
+            itemClassFilters = source.classID == Enum.ItemClass.Armor and {1, nil, nil} or {2, nil, nil},
+        })
+    elseif QueryAuctionItems then
+        QueryAuctionItems("", source.itemLevelMin, source.itemLevelMax, page, nil, source.quality, false, false,
+            source.classID == Enum.ItemClass.Armor and {1, nil, nil} or {2, nil, nil})
+    end
 end
 
 function DESource:SearchForMaterial(matItemID)
