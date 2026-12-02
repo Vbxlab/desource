@@ -145,10 +145,11 @@ local resultsFrame = CreateFrame("Frame")
 resultsFrame:Hide()
 
 -- Register AH event only when search starts (event may not exist at load time)
+-- Use pcall to avoid errors if the event is not available
 local function RegisterAHEvent()
-    if not resultsFrame:IsEventRegistered("AUCTION_ITEM_LIST_UPDATE") then
+    pcall(function()
         resultsFrame:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
-    end
+    end)
 end
 
 resultsFrame:SetScript("OnEvent", function(self, event)
