@@ -154,7 +154,16 @@ pollFrame:SetScript("OnUpdate", function(self, elapsed)
     -- Guard: vanilla AH functions may be nil if AH not ready
     if not GetNumAuctionItems then return end
     local numItems = GetNumAuctionItems("list")
+    -- Timeout: if no results after 5s, stop
+    searchState.timeout = (searchState.timeout or 0) + elapsed
+    if searchState.timeout > 5 and #searchState.results == 0 then
+        searchState.running = false
+        self:Hide()
+        DESource:DisplaySearchResults()
+        return
+    end
     if numItems > 0 then
+        searchState.timeout = 0
         -- Collect new results
         for index = 1, numItems do
             local name, _, stackCount, _, _, _, _, minBid, _, buyoutPrice, _, _, _, quality, _ = GetAuctionItemInfo("list", index)
@@ -249,7 +258,9 @@ function DESource:SearchForMaterial(matItemID)
     searchState.currentSources = DESource.reverseTable[matItemID]
     searchState.currentIndex = 1
     searchState.currentPage = 0
+    searchState.timeout = 0
     pollFrame:Show()
+    print("|cFF66CCFF[DESource]|r Searching AH for " .. DESource:GetItemName(matItemID) .. "...")
     -- Delay first search to ensure AH is ready
     if C_Timer then
         C_Timer.After(0.5, function() DESource:StartNextSearch() end)
