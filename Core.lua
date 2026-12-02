@@ -77,7 +77,7 @@ function DESource:BuildItemIndex()
                 self.elapsed = 0
                 local processed = 0
                 -- Process up to 50 items per frame
-                while #DESource.pendingQueue > 0 and processed < 50 do
+                while #DESource.pendingQueue > 0 and processed < 20 do
                     local itemID = table.remove(DESource.pendingQueue, 1)
                     if itemID and not DESource.itemIndex[itemID] then
                         local name, link, quality, _, _, typeID, _, _, _ = C_Item.GetItemInfo(itemID)
@@ -90,9 +90,6 @@ function DESource:BuildItemIndex()
                                     local n, l, q, _, _, t, _, _, _ = C_Item.GetItemInfo(itemID)
                                     if n and t then
                                         DESource:TryIndexItem(itemID, n, l, q, t)
-                                        if DESource.mainFrame and DESource.mainFrame:IsShown() then
-                                            DESource:RefreshResults()
-                                        end
                                     end
                                 end)
                             else
@@ -252,10 +249,6 @@ function DESource:LoadMaterialNames()
                                     sourceCount = DESource.matPending[matItemID],
                                 }
                                 DESource.matPending[matItemID] = nil
-                                if DESource.mainFrame and DESource.mainFrame:IsShown() then
-                                    DESource:PopulateMaterialDropdown()
-                                    DESource:RefreshResults()
-                                end
                             end
                         end)
                     end
