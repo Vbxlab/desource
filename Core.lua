@@ -191,8 +191,34 @@ function DESource:GetMaterialList()
     -- Ensure material names are loaded (async if needed)
     DESource:LoadMaterialNames()
 
-    if not DESource.matList then return {} end
-    return DESource.matList
+    -- Return a list built from whatever is available right now
+    -- (names may be English fallback until async loads complete)
+    if not DESource.matList then
+        DESource.matList = {}
+    end
+
+    -- Build list synchronously from reverseTable
+    -- Use English name from Auctionator if GetItemInfo not cached yet
+    local mats = {}
+    local seen = {}
+    for matItemID, sources in pairs(DESource.reverseTable) do
+        if not seen[matItemID] then
+            seen[matItemID] = true
+            local name = DESource:GetItemName(matItemID)
+            table.insert(mats, {
+                itemID = matItemID,
+                name = name,
+                sourceCount = #sources,
+            })
+        end
+    end
+    -- Sort by price descending
+    table.sort(mats, function(a, b)
+        local aPrice = DESource:GetBestPrice(a.itemID) or 0
+        local bPrice = DESource:GetBestPrice(b.itemID) or 0
+        return aPrice > bPrice
+    end)
+    return mats
 end
 
 -- Load material names progressively (GetItemInfo is async)
