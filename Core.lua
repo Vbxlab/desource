@@ -53,15 +53,27 @@ function DESource:BuildItemIndex()
         DESource.itemIndex = {}
     end
 
-    -- First call: collect all numeric item IDs from price DB
+    -- First call: collect all item IDs from price DB
+    -- Items can be stored as numeric keys (simple items) or
+    -- "gr:itemID:suffix" keys (gear with random suffixes)
     if not DESource.pendingQueue then
         DESource.pendingQueue = {}
+        local seenIDs = {}
         for dbKey, _ in pairs(db.db) do
+            local itemID = nil
             if dbKey:match("^%d+$") then
-                local itemID = tonumber(dbKey)
-                if itemID and not DESource.itemIndex[itemID] then
-                    table.insert(DESource.pendingQueue, itemID)
+                -- Simple numeric key (item ID)
+                itemID = tonumber(dbKey)
+            else
+                -- Gear key: "gr:itemID:suffix"
+                local grMatch = dbKey:match("^gr:(%d+):")
+                if grMatch then
+                    itemID = tonumber(grMatch)
                 end
+            end
+            if itemID and not DESource.itemIndex[itemID] and not seenIDs[itemID] then
+                seenIDs[itemID] = true
+                table.insert(DESource.pendingQueue, itemID)
             end
         end
         DESource:Debug("Queued " .. #DESource.pendingQueue .. " items")
@@ -127,7 +139,21 @@ function DESource:TryIndexItem(itemID, name, link, quality, typeID)
         itemLevel = (C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo)(link) or 0
     end
 
+    -- Get best price: check numeric key first, then all gr: keys for this item ID
     local price = Auctionator.Database:GetPrice(tostring(itemID))
+    if not price then
+        -- Check gear keys (gr:itemID:suffix) — find minimum price
+        local db = Auctionator.Database.db
+        local prefix = "gr:" .. itemID .. ":"
+        for dbKey, _ in pairs(db) do
+            if dbKey:find(prefix, 1) == 1 then
+                local grPrice = Auctionator.Database:GetPrice(dbKey)
+                if grPrice and (not price or grPrice < price) then
+                    price = grPrice
+                end
+            end
+        end
+    end
 
     DESource.itemIndex[itemID] = {
         itemID = itemID,
