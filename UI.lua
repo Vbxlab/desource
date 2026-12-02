@@ -233,7 +233,12 @@ function DESource:RefreshResults()
 
     local results = self:GetItemsForMaterial(matID)
     if #results == 0 then
-        self.mainFrame.Status:SetText(self:T("noResults"))
+        -- Distinguish between "no items in DB" and "no items for this material"
+        if not self.itemIndex or not next(self.itemIndex) then
+            self.mainFrame.Status:SetText(self:T("noAuctionData"))
+        else
+            self.mainFrame.Status:SetText(self:T("noResults"))
+        end
         for _, line in ipairs(self.mainFrame.lines) do line:Hide() end
         return
     end

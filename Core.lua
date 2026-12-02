@@ -212,11 +212,9 @@ function DESource:GetMaterialList()
             })
         end
     end
-    -- Sort by price descending
+    -- Sort alphabetically (most useful when prices are missing)
     table.sort(mats, function(a, b)
-        local aPrice = DESource:GetBestPrice(a.itemID) or 0
-        local bPrice = DESource:GetBestPrice(b.itemID) or 0
-        return aPrice > bPrice
+        return a.name:lower() < b.name:lower()
     end)
     return mats
 end
