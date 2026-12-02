@@ -142,8 +142,14 @@ local searchState = {
 }
 
 local resultsFrame = CreateFrame("Frame")
-resultsFrame:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
 resultsFrame:Hide()
+
+-- Register AH event only when search starts (event may not exist at load time)
+local function RegisterAHEvent()
+    if not resultsFrame:IsEventRegistered("AUCTION_ITEM_LIST_UPDATE") then
+        resultsFrame:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
+    end
+end
 
 resultsFrame:SetScript("OnEvent", function(self, event)
     if not searchState.running then return end
@@ -198,6 +204,8 @@ function DESource:SearchForMaterial(matItemID)
     if not DESource.reverseTable or not DESource.reverseTable[matItemID] then
         return
     end
+    -- Register AH event now (not at load time)
+    RegisterAHEvent()
     searchState.running = true
     searchState.results = {}
     searchState.matItemID = matItemID
