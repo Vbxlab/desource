@@ -41,22 +41,20 @@ f:SetScript("OnEvent", function(self, event, arg1)
 end)
 
 -- === Item Index ===
--- index[itemID] = { classID, quality, itemLevel, name, price, link }
--- GetItemInfo is async on vanilla/Forever. We use
--- Item:CreateFromItemID + ContinueOnItemLoad for progressive loading.
+-- Process items in batches using OnUpdate (one batch per frame)
+-- to avoid freezing the client.
 
 function DESource:BuildItemIndex()
     if not DESource:IsAuctionatorLoaded() then return end
     local db = Auctionator.Database
     if not db then return end
-    local count = db:GetItemCount()
-    if count == 0 then return end
+    if db:GetItemCount() == 0 then return end
 
     if not DESource.itemIndex then
         DESource.itemIndex = {}
     end
 
-    -- Collect numeric item IDs from price DB that need indexing
+    -- First call: collect all numeric item IDs from price DB
     if not DESource.pendingQueue then
         DESource.pendingQueue = {}
         for dbKey, _ in pairs(db.db) do
@@ -67,52 +65,58 @@ function DESource:BuildItemIndex()
                 end
             end
         end
-        DESource:Debug("Queued " .. #DESource.pendingQueue .. " items for indexing")
+        DESource:Debug("Queued " .. #DESource.pendingQueue .. " items")
     end
 
-    -- Process a small batch per call to avoid freezing the client
-    local BATCH_SIZE = 50
-    local processed = 0
-
-    while #DESource.pendingQueue > 0 and processed < BATCH_SIZE do
-        local itemID = table.remove(DESource.pendingQueue, 1)
-        if itemID and not DESource.itemIndex[itemID] then
-            -- Try sync GetItemInfo first
-            local name, link, quality, _, _, typeID, _, _, _ = C_Item.GetItemInfo(itemID)
-            if name and typeID then
-                DESource:TryIndexItem(itemID, name, link, quality, typeID)
-            else
-                -- Not cached, request async load
-                local item = Item:CreateFromItemID(itemID)
-                if item and not item:IsItemEmpty() then
-                    item:ContinueOnItemLoad(function()
-                        local n, l, q, _, _, t, _, _, _ = C_Item.GetItemInfo(itemID)
-                        if n and t then
-                            DESource:TryIndexItem(itemID, n, l, q, t)
-                            if DESource.mainFrame and DESource.mainFrame:IsShown() then
-                                DESource:RefreshResults()
+    -- Create OnUpdate frame for batch processing
+    if not DESource.indexFrame then
+        DESource.indexFrame = CreateFrame("Frame")
+        DESource.indexFrame.elapsed = 0
+        DESource.indexFrame:SetScript("OnUpdate", function(self, elapsed)
+            self.elapsed = self.elapsed + elapsed
+            if self.elapsed >= 0.1 then
+                self.elapsed = 0
+                local processed = 0
+                -- Process up to 50 items per frame
+                while #DESource.pendingQueue > 0 and processed < 50 do
+                    local itemID = table.remove(DESource.pendingQueue, 1)
+                    if itemID and not DESource.itemIndex[itemID] then
+                        local name, link, quality, _, _, typeID, _, _, _ = C_Item.GetItemInfo(itemID)
+                        if name and typeID then
+                            DESource:TryIndexItem(itemID, name, link, quality, typeID)
+                        else
+                            local item = Item:CreateFromItemID(itemID)
+                            if item and not item:IsItemEmpty() then
+                                item:ContinueOnItemLoad(function()
+                                    local n, l, q, _, _, t, _, _, _ = C_Item.GetItemInfo(itemID)
+                                    if n and t then
+                                        DESource:TryIndexItem(itemID, n, l, q, t)
+                                        if DESource.mainFrame and DESource.mainFrame:IsShown() then
+                                            DESource:RefreshResults()
+                                        end
+                                    end
+                                end)
+                            else
+                                DESource:Debug("Item " .. itemID .. " does not exist")
                             end
                         end
-                    end)
-                else
-                    DESource:Debug("Item " .. itemID .. " does not exist")
+                    end
+                    processed = processed + 1
+                end
+                -- Stop OnUpdate when queue is empty
+                if #DESource.pendingQueue == 0 then
+                    self:Hide()
+                    DESource:Debug("Indexing complete")
+                    if DESource.mainFrame and DESource.mainFrame:IsShown() then
+                        DESource:RefreshResults()
+                    end
                 end
             end
-        end
-        processed = processed + 1
+        end)
     end
 
-    -- If more items pending, schedule next batch
-    if #DESource.pendingQueue > 0 then
-        if C_Timer then
-            C_Timer.After(0.1, function() DESource:BuildItemIndex() end)
-        end
-    else
-        DESource:Debug("Indexing complete")
-        if DESource.mainFrame and DESource.mainFrame:IsShown() then
-            DESource:RefreshResults()
-        end
-    end
+    -- Start processing
+    DESource.indexFrame:Show()
 end
 
 -- Index a single item if disenchantable
@@ -141,7 +145,6 @@ function DESource:TryIndexItem(itemID, name, link, quality, typeID)
 end
 
 -- === Reverse DE Table ===
--- Map: materialItemID -> sources {classID, quality, ilvlMin, ilvlMax, chance, quantity}
 
 function DESource:BuildReverseTable()
     if DESource.reverseTable ~= nil then return end
@@ -200,7 +203,7 @@ function DESource:GetMaterialList()
         end
     end
 
-    -- Sort by price descending (most expensive materials first)
+    -- Sort by price descending
     table.sort(mats, function(a, b)
         local aPrice = DESource:GetBestPrice(a.itemID) or 0
         local bPrice = DESource:GetBestPrice(b.itemID) or 0
@@ -256,7 +259,7 @@ function DESource:GetItemsForMaterial(matItemID)
         end
     end
 
-    -- Sort by item price ascending (cheapest first) by default
+    -- Sort by item price ascending (cheapest first)
     table.sort(results, function(a, b)
         return (a.price or 0) < (b.price or 0)
     end)
@@ -271,22 +274,20 @@ function DESource:IsAHDBLoaded()
     return AuctionDB ~= nil
 end
 
--- Get price from AHDB if available, else from Auctionator
+-- Get price from AHDB if available
 function DESource:GetAHDBPrice(itemID)
     if not self:IsAHDBLoaded() then return nil end
-    -- AHDB stores prices per house (Alliance/Horde/Neutral)
-    -- ADB:LastPrice returns {ts, min, median, qty} or nil
     local houses = {"Alliance", "Horde", "Neutral"}
     for _, house in ipairs(houses) do
         local p = AuctionDB:LastPrice(itemID, house)
         if p and p[2] and p[2] > 0 then
-            return p[2]  -- min price
+            return p[2]
         end
     end
     return nil
 end
 
--- Get best price: try AHDB first (if loaded), then Auctionator
+-- Get best price: try AHDB first, then Auctionator
 function DESource:GetBestPrice(itemID)
     local price = self:GetAHDBPrice(itemID)
     if price then return price end
