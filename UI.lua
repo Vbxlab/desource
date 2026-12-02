@@ -1,11 +1,11 @@
 -- DESource - UI
 -- Tab in AH via Auctionator's tab system
--- Shows real items currently in the AH that can DE into selected material
+-- On-demand AH search: when user selects a material,
+-- queries the AH and displays real items with buy buttons.
 
 local SCROLL_LINE_HEIGHT = 24
 local MAX_LINES = 25
 
--- === Slash command ===
 SLASH_DESOURCE1 = "/desource"
 SLASH_DESOURCE2 = "/des"
 SlashCmdList["DESOURCE"] = function()
@@ -18,21 +18,17 @@ SlashCmdList["DESOURCE"] = function()
     end
 end
 
--- === Tab frame mixin ===
-
 DESourceTabFrameMixin = {}
 
 function DESourceTabFrameMixin:OnLoad()
     self.Title:SetText("|cFF66CCFF" .. DESource:T("title") .. "|r — " .. DESource:T("subtitle"))
     self.MatLabel:SetText(DESource:T("selectMaterial") .. ":")
     self.SortLabel:SetText(DESource:T("sort") .. ":")
-
     DESource.mainFrame = self
 
     self.ScrollFrame:SetScrollChild(self.ScrollFrame.Content)
-    self.ScrollFrame.Content:SetSize(680, 1)
+    self.ScrollFrame.Content:SetSize(680,1)
 
-    -- Column headers
     local function CreateHeader(text, x, width)
         local h = self:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         h:SetPoint("TOPLEFT", self, "TOPLEFT", x, -72)
@@ -52,7 +48,6 @@ function DESourceTabFrameMixin:OnLoad()
     self.headers.profit   = CreateHeader(DESource:T("colProfit"), 520, 80)
     self.headers.buy      = CreateHeader("", 600, 60)
 
-    -- Result lines pool
     self.lines = {}
     for i = 1, MAX_LINES do
         local line = DESource:CreateResultLine(self.ScrollFrame.Content, i)
@@ -65,7 +60,6 @@ function DESourceTabFrameMixin:OnLoad()
 end
 
 function DESourceTabFrameMixin:OnShow()
-    DESource:BuildItemIndex()
     DESource:PopulateMaterialDropdown()
     DESource:PopulateSortDropdown()
     DESource:RefreshResults()
@@ -95,7 +89,6 @@ end
 DESource:RegisterAuctionatorTab()
 
 -- === Result line ===
-
 function DESource:CreateResultLine(parent, index)
     local line = CreateFrame("Button", nil, parent)
     line:SetSize(680, SCROLL_LINE_HEIGHT)
@@ -109,7 +102,7 @@ function DESource:CreateResultLine(parent, index)
 
     local highlight = line:CreateTexture(nil, "HIGHLIGHT")
     highlight:SetAllPoints()
-    highlight:SetColorTexture(0.3, 0.6, 1.0, 0.15)
+    highlight:SetColorTexture(0.3,0.6, 1.0, 0.15)
     highlight:Hide()
     line:SetScript("OnEnter", function() highlight:Show() end)
     line:SetScript("OnLeave", function() highlight:Hide() end)
@@ -130,7 +123,6 @@ function DESource:CreateResultLine(parent, index)
     line.matPriceCell  = CreateCell(430, 90)
     line.profitCell    = CreateCell(520, 80)
 
-    -- Buy button
     line.buyBtn = CreateFrame("Button", nil, line)
     line.buyBtn:SetSize(60, 18)
     line.buyBtn:SetPoint("TOPLEFT", line, "TOPLEFT", 600, -3)
@@ -142,7 +134,6 @@ function DESource:CreateResultLine(parent, index)
         end
     end)
 
-    -- Tooltip on hover
     line:SetScript("OnEnter", function(self)
         if line.itemData and line.itemData.link then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -159,19 +150,17 @@ function DESource:CreateResultLine(parent, index)
 end
 
 -- === Dropdowns ===
-
 function DESource:PopulateMaterialDropdown()
     if not self.mainFrame or not self.mainFrame.MatDropdown then return end
-
     local mats = self:GetMaterialList()
-
     UIDropDownMenu_Initialize(self.mainFrame.MatDropdown, function(frame, level, menuList)
         local info = UIDropDownMenu_CreateInfo()
         info.func = function(button)
             self.db.selectedMaterial = button.value.itemID
             self:Save()
             UIDropDownMenu_SetText(self.mainFrame.MatDropdown, button.value.name)
-            self:RefreshResults()
+            -- Start AH search for this material
+            DESource:SearchForMaterial(button.value.itemID)
         end
         for _, mat in ipairs(mats) do
             info.text = mat.name .. " (" .. mat.sourceCount .. ")"
@@ -179,10 +168,7 @@ function DESource:PopulateMaterialDropdown()
             UIDropDownMenu_AddButton(info)
         end
     end)
-
-    -- Set width to fit long names
     UIDropDownMenu_SetWidth(self.mainFrame.MatDropdown, 200)
-
     if self.db.selectedMaterial then
         for _, mat in ipairs(mats) do
             if mat.itemID == self.db.selectedMaterial then
@@ -196,16 +182,14 @@ end
 
 function DESource:PopulateSortDropdown()
     if not self.mainFrame or not self.mainFrame.SortDropdown then return end
-
     local sortOptions = {"profit", "itemPrice", "chance", "itemLevel", "matPrice"}
-
     UIDropDownMenu_Initialize(self.mainFrame.SortDropdown, function(frame, level, menuList)
         local info = UIDropDownMenu_CreateInfo()
         info.func = function(button)
             self.db.sortBy = button.value
             self:Save()
             UIDropDownMenu_SetText(self.mainFrame.SortDropdown, self:T("sortBy." .. button.value))
-            self:RefreshResults()
+            DESource:RefreshResults()
         end
         for _, key in ipairs(sortOptions) do
             info.text = self:T("sortBy." .. key)
@@ -213,14 +197,12 @@ function DESource:PopulateSortDropdown()
             UIDropDownMenu_AddButton(info)
         end
     end)
-
     UIDropDownMenu_SetWidth(self.mainFrame.SortDropdown, 140)
     local currentSort = self.db.sortBy or "profit"
     UIDropDownMenu_SetText(self.mainFrame.SortDropdown, self:T("sortBy." .. currentSort))
 end
 
 -- === Results ===
-
 function DESource:RefreshResults()
     if not self.mainFrame then return end
 
@@ -231,13 +213,18 @@ function DESource:RefreshResults()
         return
     end
 
-    local results = self:GetItemsForMaterial(matID)
+    -- If a search is running, show status
+    if searchState and searchState.running then
+        self.mainFrame.Status:SetText(DESource:T("indexing") .. "...")
+        for _, line in ipairs(self.mainFrame.lines) do line:hide() end
+        return
+    end
+
+    -- Display search results if available
+    local results = DESource.searchResults or {}
     if #results == 0 then
-        -- Check if indexing is still in progress
-        if DESource.pendingQueue and #DESource.pendingQueue > 0 then
-            self.mainFrame.Status:SetText(DESource:T("indexing") .. "...")
-        elseif not self.itemIndex or not next(self.itemIndex) then
-            self.mainFrame.Status:SetText(self:T("noAuctionData"))
+        if not DESource.reverseTable or not next(DESource.reverseTable) then
+            self.mainFrame.Status:SetText(self:T("noAuctionator"))
         else
             self.mainFrame.Status:SetText(self:T("noResults"))
         end
@@ -254,18 +241,16 @@ function DESource:RefreshResults()
         local result = results[i]
         if result then
             local _, qualityColor = self:GetQualityName(result.quality)
-
             line.nameCell:SetText(qualityColor .. "|H" .. (result.link or "") .. "|h" .. (result.name or "?") .. "|h|r")
-            line.ilvlCell:SetText(tostring(result.itemLevel))
-            line.priceCell:SetText(self:FormatMoney(result.price))
+            line.ilvlCell:SetText(tostring(result.itemLevel or "?"))
+            line.priceCell:SetText(self:FormatMoney(result.buyoutPrice))
             line.chanceCell:SetText(string.format("%.1f%%", result.chance))
             line.quantityCell:SetText(tostring(result.quantity))
             line.matPriceCell:SetText(self:FormatMoney(result.matPrice))
 
-            -- Profit = expected DE value - item buyout price
             local profit = nil
-            if result.expectedValue and result.price then
-                profit = result.expectedValue - result.price
+            if result.expectedValue and result.buyoutPrice then
+                profit = result.expectedValue - result.buyoutPrice
             end
             local profitColor = profit and profit > 0 and "|cFF00FF00" or "|cFFFF0000"
             line.profitCell:SetText(profit and profitColor .. self:FormatMoney(profit) .. "|r" or "---")
@@ -278,9 +263,5 @@ function DESource:RefreshResults()
         end
     end
 
-    if not self:IsAuctionatorReady() then
-        self.mainFrame.Status:SetText(self:T("noAuctionData"))
-    else
-        self.mainFrame.Status:SetText(#results .. " " .. self:T("results"))
-    end
+    self.mainFrame.Status:SetText(#results .. " " .. self:T("results"))
 end

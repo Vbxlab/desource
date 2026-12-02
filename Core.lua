@@ -1,23 +1,10 @@
 -- DESource - Core
--- Event handling, DE index construction, data logic
+-- On-demand AH search approach: when user selects a material,
+-- query the AH for disenchantable items matching each DE source range.
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
 f:RegisterEvent("PLAYER_LOGOUT")
-f:RegisterEvent("AUCTION_HOUSE_SHOW")
-
-local scanListener = {}
-scanListener.ReceiveEvent = function(self, eventName, ...)
-    if eventName == Auctionator.AH.Events.ScanResultsUpdate then
-        local results, gotAllResults = ...
-        if gotAllResults then
-            DESource:BuildItemIndex()
-            if DESource.mainFrame and DESource.mainFrame:IsShown() then
-                DESource:RefreshResults()
-            end
-        end
-    end
-end
 
 f:SetScript("OnEvent", function(self, event, arg1)
     if event == "ADDON_LOADED" and arg1 == "DESource" then
@@ -26,166 +13,21 @@ f:SetScript("OnEvent", function(self, event, arg1)
         if not DESource:IsAuctionatorLoaded() then
             DESource:Print(DESource:T("noAuctionator"))
         end
-        if Auctionator and Auctionator.EventBus then
-            Auctionator.EventBus:RegisterSource(scanListener, "DESourceScanListener")
-            Auctionator.EventBus:Register(scanListener, {
-                Auctionator.AH.Events.ScanResultsUpdate,
-            })
-        end
-    elseif event == "AUCTION_HOUSE_SHOW" then
-        DESource:BuildItemIndex()
     elseif event == "PLAYER_LOGOUT" then
         DESource:Save()
     end
 end)
 
--- === Item Index ===
--- Process items in batches using OnUpdate (one batch per frame)
--- to avoid freezing the client.
-
-function DESource:BuildItemIndex()
-    if not DESource then return end
-    if not DESource:IsAuctionatorLoaded() then return end
-    local db = Auctionator.Database
-    if not db then return end
-    if db:GetItemCount() == 0 then return end
-
-    if not DESource.itemIndex then
-        DESource.itemIndex = {}
-    end
-
-    -- First call: collect all item IDs from price DB
-    -- Items can be stored as numeric keys (simple items) or
-    -- "gr:itemID:suffix" keys (gear with random suffixes)
-    if not DESource.pendingQueue then
-        DESource.pendingQueue = {}
-        local seenIDs = {}
-        for dbKey, _ in pairs(db.db) do
-            local itemID = nil
-            if dbKey:match("^%d+$") then
-                -- Simple numeric key (item ID)
-                itemID = tonumber(dbKey)
-            else
-                -- Gear key: "gr:itemID:suffix"
-                local grMatch = dbKey:match("^gr:(%d+):")
-                if grMatch then
-                    itemID = tonumber(grMatch)
-                end
-            end
-            if itemID and not DESource.itemIndex[itemID] and not seenIDs[itemID] then
-                seenIDs[itemID] = true
-                table.insert(DESource.pendingQueue, itemID)
-            end
-        end
-        DESource:Debug("Queued " .. #DESource.pendingQueue .. " items")
-        print("|cFF66CCFF[DESource]|r Queued " .. #DESource.pendingQueue .. " items for indexing")
-    end
-
-    -- Create OnUpdate frame for batch processing
-    if not DESource.indexFrame then
-        DESource.indexFrame = CreateFrame("Frame")
-        DESource.indexFrame.elapsed = 0
-        DESource.indexFrame:SetScript("OnUpdate", function(self, elapsed)
-            self.elapsed = self.elapsed + elapsed
-            if self.elapsed >= 0.1 then
-                self.elapsed = 0
-                local processed = 0
-                -- Process up to 50 items per frame
-                while #DESource.pendingQueue > 0 and processed < 20 do
-                    local itemID = table.remove(DESource.pendingQueue, 1)
-                    if itemID and not DESource.itemIndex[itemID] then
-                        local name, link, quality, _, _, typeID, _, _, _ = C_Item.GetItemInfo(itemID)
-                        if name and typeID then
-                            DESource:TryIndexItem(itemID, name, link, quality, typeID)
-                        else
-                            -- GetItemInfo not cached yet (async in vanilla/Forever)
-                            -- Re-queue the item for next frame instead of dropping it
-                            table.insert(DESource.pendingQueue, itemID)
-                            -- Limit re-queued items per frame to avoid infinite loop
-                            if processed < 5 then
-                                processed = processed + 1
-                            end
-                        end
-                    end
-                    processed = processed + 1
-                end
-                -- Stop OnUpdate when queue is empty
-                if #DESource.pendingQueue == 0 then
-                    self:Hide()
-                    DESource:Debug("Indexing complete")
-                    if DESource and DESource.itemIndex then
-                        local deCount = 0
-                        for _, item in pairs(DESource.itemIndex) do
-                            if item.classID == Enum.ItemClass.Armor or item.classID == Enum.ItemClass.Weapon then
-                                deCount = deCount + 1
-                            end
-                        end
-                        print("|cFF66CCFF[DESource]|r Indexing complete: " .. DESource:CountIndexed() .. " items (" .. deCount .. " disenchantable)")
-                    else
-                        print("|cFF66CCFF[DESource]|r Indexing complete but DESource not ready")
-                    end
-                    if DESource and DESource.mainFrame and DESource.mainFrame:IsShown() then
-                        DESource:RefreshResults()
-                    end
-                end
-            end
-        end)
-    end
-
-    -- Start processing
-    DESource.indexFrame:Show()
-end
-
--- Index a single item if disenchantable
-function DESource:TryIndexItem(itemID, name, link, quality, typeID)
-    local uncommonQuality = Enum.ItemQuality.Good or Enum.ItemQuality.Uncommon
-    local isDEable = (typeID == Enum.ItemClass.Armor or typeID == Enum.ItemClass.Weapon)
-    isDEable = isDEable and (quality == uncommonQuality or quality == Enum.ItemQuality.Rare or quality == Enum.ItemQuality.Epic)
-    if not isDEable then return end
-
-    local itemLevel = 0
-    if link then
-        itemLevel = (C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo)(link) or 0
-    end
-
-    -- Get best price: check numeric key first, then all gr: keys for this item ID
-    local price = Auctionator.Database:GetPrice(tostring(itemID))
-    if not price then
-        -- Check gear keys (gr:itemID:suffix) — find minimum price
-        local db = Auctionator.Database.db
-        local prefix = "gr:" .. itemID .. ":"
-        for dbKey, _ in pairs(db) do
-            if dbKey:find(prefix, 1) == 1 then
-                local grPrice = Auctionator.Database:GetPrice(dbKey)
-                if grPrice and (not price or grPrice < price) then
-                    price = grPrice
-                end
-            end
-        end
-    end
-
-    DESource.itemIndex[itemID] = {
-        itemID = itemID,
-        name = name,
-        link = link,
-        classID = typeID,
-        quality = quality,
-        itemLevel = itemLevel,
-        price = price,
-    }
-end
-
 -- === Reverse DE Table ===
+-- Map: materialItemID -> sources {classID, quality, ilvlMin, ilvlMax, chance, quantity}
 
 function DESource:BuildReverseTable()
     if DESource.reverseTable ~= nil then return end
     if not Auctionator or not Auctionator.Constants or not Auctionator.Constants.DisenchantingProbability then
         return
     end
-
     DESource.reverseTable = {}
     local probTable = Auctionator.Constants.DisenchantingProbability
-
     for classID, qualityTable in pairs(probTable) do
         for quality, entries in pairs(qualityTable) do
             for _, entry in ipairs(entries) do
@@ -219,18 +61,6 @@ end
 function DESource:GetMaterialList()
     DESource:BuildReverseTable()
     if not DESource.reverseTable then return {} end
-
-    -- Ensure material names are loaded (async if needed)
-    DESource:LoadMaterialNames()
-
-    -- Return a list built from whatever is available right now
-    -- (names may be English fallback until async loads complete)
-    if not DESource.matList then
-        DESource.matList = {}
-    end
-
-    -- Build list synchronously from reverseTable
-    -- Use English name from Auctionator if GetItemInfo not cached yet
     local mats = {}
     local seen = {}
     for matItemID, sources in pairs(DESource.reverseTable) do
@@ -244,133 +74,172 @@ function DESource:GetMaterialList()
             })
         end
     end
-    -- Sort alphabetically (most useful when prices are missing)
     table.sort(mats, function(a, b)
         return a.name:lower() < b.name:lower()
     end)
     return mats
 end
 
--- Load material names progressively (GetItemInfo is async)
-function DESource:LoadMaterialNames()
-    DESource:BuildReverseTable()
-    if not DESource.reverseTable then return end
-    if not DESource.matList then DESource.matList = {} end
-    if not DESource.matPending then DESource.matPending = {} end
+-- === AH Search ===
+-- When user selects a material, query the AH for each source range.
+-- QueryAuctionItems is throttled, so we queue searches and
+-- process results via AUCTION_ITEM_LIST_UPDATE.
 
-    local BATCH = 100
-    local processed = 0
-    for matItemID, sources in pairs(DESource.reverseTable) do
-        if not DESource.matList[matItemID] then
-            local name = C_Item.GetItemInfo(matItemID)
-            if name then
-                DESource.matList[matItemID] = {
-                    itemID = matItemID,
-                    name = name,
-                    sourceCount = #sources,
-                }
-            else
-                -- Not cached yet (GetItemInfo is async in vanilla/Forever)
-                -- Use English fallback from Auctionator for now
-                -- The name will update on a future GetMaterialList call
-                -- once GetItemInfo returns the localized name
-                local fallback = nil
-                if Auctionator and Auctionator.Constants and Auctionator.Constants.DisenchantingItemName then
-                    fallback = Auctionator.Constants.DisenchantingItemName[matItemID]
-                end
-                DESource.matList[matItemID] = {
-                    itemID = matItemID,
-                    name = fallback or ("Item #" .. matItemID),
-                    sourceCount = #sources,
-                }
-            end
-            processed = processed + 1
-        end
-    end
+local searchState = {
+    running = false,
+    currentSources = nil,  -- array of source ranges to search
+    currentIndex = 0,
+    results = {},         -- accumulated results
+    matItemID = nil,
+    matPrice = nil,
+}
 
-    -- If still pending, the async callbacks will update matList
-    -- Build initial list from what we have
-    for matItemID, sources in pairs(DESource.reverseTable) do
-        if not DESource.matList[matItemID] then
-            local name = DESource:GetItemName(matItemID)
-            DESource.matList[matItemID] = {
-                itemID = matItemID,
+local resultsFrame = CreateFrame("Frame")
+resultsFrame:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
+resultsFrame:Hide()
+
+resultsFrame:SetScript("OnEvent", function(self, event)
+    if not searchState.running then return end
+    -- Collect current page results
+    local numItems = GetNumAuctionItems("list")
+    for index = 1, numItems do
+        local name, _, stackCount, _, _, _, _, minBid, _, buyoutPrice, _, _, _, quality, _ = GetAuctionItemInfo("list", index)
+        local link = GetAuctionItemLink("list", index)
+        if link then
+            table.insert(searchState.results, {
                 name = name,
-                sourceCount = #sources,
-            }
+                link = link,
+                stackCount = stackCount,
+                buyoutPrice = buyoutPrice,
+                quality = quality,
+            })
         end
     end
+    -- Check if we have more pages or more source ranges to search
+    local onLastPage = numItems < 50  -- vanilla AH returns max 50 per page
+    if onLastPage then
+        -- Move to next source range or finish
+        searchState.currentIndex = searchState.currentIndex + 1
+        if searchState.currentIndex <= #searchState.currentSources then
+            DESource:StartNextSearch()
+        else
+            -- All searches done, show results
+            searchState.running = false
+            self:Hide()
+            DESource:DisplaySearchResults()
+        end
+    else
+        -- Request next page of current search
+        DESource:StartNextSearchPage()
+    end
+end)
 
-    -- Sort by price descending
-    table.sort(DESource.matList, function(a, b)
-        local aPrice = DESource:GetBestPrice(a.itemID) or 0
-        local bPrice = DESource:GetBestPrice(b.itemID) or 0
-        return aPrice > bPrice
-    end)
+function DESource:StartNextSearch()
+    local source = searchState.currentSources[searchState.currentIndex]
+    if not source then return end
+
+    -- Build QueryAuctionItems parameters for this source range
+    local classID = source.classID
+    local quality = source.quality
+    local ilvlMin = source.itemLevelMin
+    local ilvlMax = source.itemLevelMax
+
+    -- Get class/subclass filters from Auctionator's category system
+    local itemClassFilters = nil
+    if classID == Enum.ItemClass.Armor then
+        itemClassFilters = {1, nil, nil}  -- class 1 = Armor
+    elseif classID == Enum.ItemClass.Weapon then
+        itemClassFilters = {2, nil, nil}  -- class 2 = Weapon
+    end
+
+    -- QueryAuctionItems(searchString, minLevel, maxLevel, page, nil, quality, false, isExact, itemClassFilters)
+    -- quality is passed but Blizzard API ignores it; we filter quality locally
+    QueryAuctionItems("", ilvlMin, ilvlMax, 0, nil, quality, false, false, itemClassFilters)
 end
 
--- === Find items for a material ===
+function DESource:StartNextSearchPage()
+    local source = searchState.currentSources[searchState.currentIndex]
+    if not source then return end
+    local page = (searchState.currentPage or 0) + 1
+    searchState.currentPage = page
+    QueryAuctionItems("", source.itemLevelMin, source.itemLevelMax, page, nil, source.quality, false, false,
+        source.classID == Enum.ItemClass.Armor and {1, nil, nil} or {2, nil, nil})
+end
 
-function DESource:GetItemsForMaterial(matItemID)
+-- Start a full search for a material
+function DESource:SearchForMaterial(matItemID)
     DESource:BuildReverseTable()
-    DESource:BuildItemIndex()
-
     if not DESource.reverseTable or not DESource.reverseTable[matItemID] then
-        return {}
-    end
-    if not DESource.itemIndex then
-        return {}
+        DESource:Print(DESource:T("noResults"))
+        return
     end
 
-    local results = {}
-    local matPrice = DESource:GetBestPrice(matItemID)
+    searchState.running = true
+    searchState.results = {}
+    searchState.matItemID = matItemID
+    searchState.matPrice = DESource:GetBestPrice(matItemID)
+    searchState.currentSources = DESource.reverseTable[matItemID]
+    searchState.currentIndex = 1
+    searchState.currentPage = 0
+    resultsFrame:Show()
+    DESource:StartNextSearch()
+end
 
-    for _, source in ipairs(DESource.reverseTable[matItemID]) do
-        for itemID, itemData in pairs(DESource.itemIndex) do
-            if itemData.classID == source.classID and
-               itemData.quality == source.quality and
-               itemData.itemLevel >= source.itemLevelMin and
-               itemData.itemLevel <= source.itemLevelMax then
-                local chance = source.chance
-                local quantity = source.quantity
-                local expectedValue = nil
-                if matPrice then
-                    expectedValue = math.floor(chance * quantity * matPrice / 100)
-                end
-                table.insert(results, {
-                    itemID = itemID,
-                    name = itemData.name,
-                    link = itemData.link,
-                    classID = source.classID,
-                    quality = source.quality,
-                    itemLevel = itemData.itemLevel,
-                    price = itemData.price,
-                    chance = chance,
-                    quantity = quantity,
-                    matItemID = matItemID,
-                    matPrice = matPrice,
-                    expectedValue = expectedValue,
-                })
+-- Display search results in the UI
+function DESource:DisplaySearchResults()
+    -- Build results list for UI
+    local uiResults = {}
+    for _, raw in ipairs(searchState.results) do
+        -- Filter by quality (Blizzard API ignores quality filter)
+        local source = nil
+        -- Find matching source range for this item's quality/ilvl
+        for _, src in ipairs(DESource.reverseTable[searchState.matItemID] or {}) do
+            if raw.quality == src.quality then
+                source = src
+                break
             end
         end
+        if source then
+            local expectedValue = nil
+            if searchState.matPrice then
+                expectedValue = math.floor(source.chance * source.quantity * searchState.matPrice / 100)
+            end
+            local profit = nil
+            if expectedValue and raw.buyoutPrice then
+                profit = expectedValue - raw.buyoutPrice
+            end
+            table.insert(uiResults, {
+                name = raw.name,
+                link = raw.link,
+                buyoutPrice = raw.buyoutPrice,
+                stackCount = raw.stackCount,
+                quality = raw.quality,
+                chance = source.chance,
+                quantity = source.quantity,
+                matPrice = searchState.matPrice,
+                expectedValue = expectedValue,
+                profit = profit,
+            })
+        end
     end
-
-    -- Sort by item price ascending (cheapest first)
-    table.sort(results, function(a, b)
-        return (a.price or 0) < (b.price or 0)
+    -- Sort by buyout price ascending (cheapest first)
+    table.sort(uiResults, function(a, b)
+        return (a.buyoutPrice or 0) < (b.buyoutPrice or 0)
     end)
-
-    return results
+    DESource.searchResults = uiResults
+    if DESource.mainFrame and DESource.mainFrame:IsShown() then
+        DESource:RefreshResults()
+    end
+    -- Print summary
+    print("|cFF66CCFF[DESource]|r Search complete: " .. #uiResults .. " items found")
 end
 
 -- === Helpers ===
 
--- Check if AHDB is available
 function DESource:IsAHDBLoaded()
     return AuctionDB ~= nil
 end
 
--- Get price from AHDB if available
 function DESource:GetAHDBPrice(itemID)
     if not self:IsAHDBLoaded() then return nil end
     local houses = {"Alliance", "Horde", "Neutral"}
@@ -383,29 +252,10 @@ function DESource:GetAHDBPrice(itemID)
     return nil
 end
 
--- Get best price: try AHDB first, then Auctionator
 function DESource:GetBestPrice(itemID)
     local price = self:GetAHDBPrice(itemID)
     if price then return price end
     return self:GetAuctionPrice(itemID)
-end
-
-function DESource:CountMaterials()
-    if not DESource.reverseTable then return 0 end
-    local count = 0
-    for _ in pairs(DESource.reverseTable) do
-        count = count + 1
-    end
-    return count
-end
-
-function DESource:CountIndexed()
-    if not DESource.itemIndex then return 0 end
-    local count = 0
-    for _ in pairs(DESource.itemIndex) do
-        count = count + 1
-    end
-    return count
 end
 
 function DESource:GetItemName(itemID)
@@ -448,28 +298,27 @@ function DESource:SortResults(results, sortBy)
         table.sort(results, function(a, b) return (a.matPrice or 0) > (b.matPrice or 0) end)
     elseif sortBy == "profit" then
         table.sort(results, function(a, b)
-            local aProfit = (a.expectedValue or 0) - (a.price or 0)
-            local bProfit = (b.expectedValue or 0) - (b.price or 0)
+            local aProfit = (a.expectedValue or 0) - (a.buyoutPrice or 0)
+            local bProfit = (b.expectedValue or 0) - (b.buyoutPrice or 0)
             return aProfit > bProfit
         end)
     else -- "itemPrice" / default: cheapest first
-        table.sort(results, function(a, b) return (a.price or 0) < (b.price or 0) end)
+        table.sort(results, function(a, b) return (a.buyoutPrice or 0) < (b.buyoutPrice or 0) end)
     end
 end
 
 -- Buy an item at auction
 function DESource:BuyItem(itemIndex)
     if not itemIndex then return end
-    local view = "list"
-    local numItems = GetNumAuctionItems(view)
+    local numItems = GetNumAuctionItems("list")
     for index = 1, numItems do
-        local _, _, _, _, _, _, _, _, _, _, buyoutPrice, _ = GetAuctionItemInfo(view, index)
-        local link = GetAuctionItemLink(view, index)
+        local _, _, _, _, _, _, _, _, _, _, buyoutPrice, _ = GetAuctionItemInfo("list", index)
+        local link = GetAuctionItemLink("list", index)
         if link and itemIndex.link and
            Auctionator.Search and Auctionator.Search.GetCleanItemLink and
            Auctionator.Search.GetCleanItemLink(link) == Auctionator.Search.GetCleanItemLink(itemIndex.link) then
             if buyoutPrice and buyoutPrice > 0 then
-                PlaceAuctionBid(view, index, buyoutPrice)
+                PlaceAuctionBid("list", index, buyoutPrice)
                 DESource:Print("Bought: " .. (itemIndex.name or "?") .. " for " .. DESource:FormatMoney(buyoutPrice))
             end
             return
