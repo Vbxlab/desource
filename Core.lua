@@ -203,6 +203,15 @@ function DESource:StartNextSearch()
     local source = searchState.currentSources[searchState.currentIndex]
     if not source then return end
     searchState.currentPage = 0
+    if not QueryAuctionItems then
+        if C_Timer then
+            C_Timer.After(0.5, function() DESource:StartNextSearch() end)
+        else
+            DESource:Print("AH not available")
+            searchState.running = false
+        end
+        return
+    end
     -- QueryAuctionItems (vanilla Blizzard API)
  -- searchString, minLevel, maxLevel, page, nil, quality, isExact, itemClassFilters
     local itemClassFilters = nil
