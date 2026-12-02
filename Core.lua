@@ -77,6 +77,7 @@ function DESource:BuildItemIndex()
             end
         end
         DESource:Debug("Queued " .. #DESource.pendingQueue .. " items")
+        print("|cFF66CCFF[DESource]|r Queued " .. #DESource.pendingQueue .. " items for indexing")
     end
 
     -- Create OnUpdate frame for batch processing
@@ -95,6 +96,7 @@ function DESource:BuildItemIndex()
                         local name, link, quality, _, _, typeID, _, _, _ = C_Item.GetItemInfo(itemID)
                         if name and typeID then
                             DESource:TryIndexItem(itemID, name, link, quality, typeID)
+                            print("|cFF66CCFF[DESource]|r Indexed: " .. name .. " (" .. typeID .. ")")
                         else
                             local item = Item:CreateFromItemID(itemID)
                             if item and not item:IsItemEmpty() then
@@ -102,10 +104,11 @@ function DESource:BuildItemIndex()
                                     local n, l, q, _, _, t, _, _, _ = C_Item.GetItemInfo(itemID)
                                     if n and t then
                                         DESource:TryIndexItem(itemID, n, l, q, t)
+                                        print("|cFF66CCFF[DESource]|r Async indexed: " .. n .. " (" .. t .. ")")
                                     end
                                 end)
                             else
-                                DESource:Debug("Item " .. itemID .. " does not exist")
+                                print("|cFF66CCFF[DESource]|r Item " .. itemID .. " does not exist")
                             end
                         end
                     end
@@ -115,6 +118,7 @@ function DESource:BuildItemIndex()
                 if #DESource.pendingQueue == 0 then
                     self:Hide()
                     DESource:Debug("Indexing complete")
+                    print("|cFF66CCFF[DESource]|r Indexing complete — " .. DESource:CountIndexed() .. " items indexed")
                     if DESource.mainFrame and DESource.mainFrame:IsShown() then
                         DESource:RefreshResults()
                     end
@@ -391,6 +395,15 @@ function DESource:CountMaterials()
     if not DESource.reverseTable then return 0 end
     local count = 0
     for _ in pairs(DESource.reverseTable) do
+        count = count + 1
+    end
+    return count
+end
+
+function DESource:CountIndexed()
+    if not DESource.itemIndex then return 0 end
+    local count = 0
+    for _ in pairs(DEource.itemIndex) do
         count = count + 1
     end
     return count
