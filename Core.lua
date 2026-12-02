@@ -98,16 +98,12 @@ function DESource:BuildItemIndex()
                         if name and typeID then
                             DESource:TryIndexItem(itemID, name, link, quality, typeID)
                         else
-                            local item = Item:CreateFromItemID(itemID)
-                            if item and not item:IsItemEmpty() then
-                                item:ContinueOnItemLoad(function()
-                                    local n, l, q, _, _, t, _, _, _ = C_Item.GetItemInfo(itemID)
-                                    if n and t then
-                                        DESource:TryIndexItem(itemID, n, l, q, t)
-                                    end
-                                end)
-                            else
-                                DESource:Debug("Item " .. itemID .. " does not exist")
+                            -- GetItemInfo not cached yet (async in vanilla/Forever)
+                            -- Re-queue the item for next frame instead of dropping it
+                            table.insert(DESource.pendingQueue, itemID)
+                            -- Limit re-queued items per frame to avoid infinite loop
+                            if processed < 5 then
+                                processed = processed + 1
                             end
                         end
                     end
@@ -274,27 +270,21 @@ function DESource:LoadMaterialNames()
                     sourceCount = #sources,
                 }
             else
-                -- Not cached, queue for async load
-                if not DESource.matPending[matItemID] then
-                    DESource.matPending[matItemID] = #sources
-                    local item = Item:CreateFromItemID(matItemID)
-                    if item and not item:IsItemEmpty() then
-                        item:ContinueOnItemLoad(function()
-                            local n = C_Item.GetItemInfo(matItemID)
-                            if n then
-                                DESource.matList[matItemID] = {
-                                    itemID = matItemID,
-                                    name = n,
-                                    sourceCount = DESource.matPending[matItemID],
-                                }
-                                DESource.matPending[matItemID] = nil
-                            end
-                        end)
-                    end
+                -- Not cached yet (GetItemInfo is async in vanilla/Forever)
+                -- Use English fallback from Auctionator for now
+                -- The name will update on a future GetMaterialList call
+                -- once GetItemInfo returns the localized name
+                local fallback = nil
+                if Auctionator and Auctionator.Constants and Auctionator.Constants.DisenchantingItemName then
+                    fallback = Auctionator.Constants.DisenchantingItemName[matItemID]
                 end
+                DESource.matList[matItemID] = {
+                    itemID = matItemID,
+                    name = fallback or ("Item #" .. matItemID),
+                    sourceCount = #sources,
+                }
             end
             processed = processed + 1
-            if processed >= BATCH then break end
         end
     end
 
