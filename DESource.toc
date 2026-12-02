@@ -4,6 +4,7 @@
 ## Author: Vincent
 ## Version: 0.1.0
 ## RequiredDeps: Auctionator
+## OptionalDeps: AuctionDB
 ## SavedVariables: DESourceDB
 ## IconTexture: Interface\Icons\INV_Enchant_Dust
 

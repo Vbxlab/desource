@@ -190,8 +190,8 @@ function DESource:GetMaterialList()
 
     -- Sort by price descending (most expensive materials first)
     table.sort(mats, function(a, b)
-        local aPrice = DESource:GetAuctionPrice(a.itemID) or 0
-        local bPrice = DESource:GetAuctionPrice(b.itemID) or 0
+        local aPrice = DESource:GetBestPrice(a.itemID) or 0
+        local bPrice = DESource:GetBestPrice(b.itemID) or 0
         return aPrice > bPrice
     end)
 
@@ -212,7 +212,7 @@ function DESource:GetItemsForMaterial(matItemID)
     end
 
     local results = {}
-    local matPrice = DESource:GetAuctionPrice(matItemID)
+    local matPrice = DESource:GetBestPrice(matItemID)
 
     for _, source in ipairs(DESource.reverseTable[matItemID]) do
         for itemID, itemData in pairs(DESource.itemIndex) do
@@ -253,6 +253,33 @@ function DESource:GetItemsForMaterial(matItemID)
 end
 
 -- === Helpers ===
+
+-- Check if AHDB is available
+function DESource:IsAHDBLoaded()
+    return AuctionDB ~= nil
+end
+
+-- Get price from AHDB if available, else from Auctionator
+function DESource:GetAHDBPrice(itemID)
+    if not self:IsAHDBLoaded() then return nil end
+    -- AHDB stores prices per house (Alliance/Horde/Neutral)
+    -- ADB:LastPrice returns {ts, min, median, qty} or nil
+    local houses = {"Alliance", "Horde", "Neutral"}
+    for _, house in ipairs(houses) do
+        local p = AuctionDB:LastPrice(itemID, house)
+        if p and p[2] and p[2] > 0 then
+            return p[2]  -- min price
+        end
+    end
+    return nil
+end
+
+-- Get best price: try AHDB first (if loaded), then Auctionator
+function DESource:GetBestPrice(itemID)
+    local price = self:GetAHDBPrice(itemID)
+    if price then return price end
+    return self:GetAuctionPrice(itemID)
+end
 
 function DESource:CountMaterials()
     if not DESource.reverseTable then return 0 end

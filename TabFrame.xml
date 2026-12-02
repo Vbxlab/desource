@@ -29,15 +29,6 @@
         </Anchors>
       </Frame>
 
-      <Button parentKey="RefreshButton" inherits="UIPanelDynamicResizeButtonTemplate" text="REFRESH">
-        <Anchors>
-          <Anchor point="TOPRIGHT" relativePoint="TOPRIGHT" x="0" y="28"/>
-        </Anchors>
-        <Scripts>
-          <OnClick>self:GetParent():Refresh()</OnClick>
-        </Scripts>
-      </Button>
-
       <ScrollFrame parentKey="ScrollFrame" inherits="UIPanelScrollFrameTemplate">
         <Anchors>
           <Anchor point="TOPLEFT" relativePoint="TOPLEFT" x="10" y="-90"/>
