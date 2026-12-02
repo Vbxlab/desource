@@ -48,7 +48,7 @@ f:SetScript("OnEvent", function(self, event, arg1)
         end
 
     elseif event == "AUCTION_HOUSE_SHOW" then
-        -- Build/update index when AH opens (Auctionator DB should be ready)
+        -- Build/update index when AH opens
         DESource:BuildItemIndex()
 
     elseif event == "PLAYER_LOGOUT" then
@@ -72,74 +72,56 @@ function DESource:BuildItemIndex()
         return
     end
 
-    -- Iterate over the price database
-    -- Each entry: dbKey -> { m = minPrice, l = {}, h = {}, a = {} }
-    -- dbKey is usually the item ID as string, or "gr:itemID:suffix" for gear
     local indexed = 0
     local scanned = 0
 
     for dbKey, priceData in pairs(db.db) do
         scanned = scanned + 1
 
-        -- Skip non-item keys (like "__dbversion", "suffixes", "version")
-        if type(priceData) ~= "table" or type(tonumber(dbKey)) ~= "number" and not dbKey:match("^%d+$") then
-            -- Only process pure numeric keys (item IDs)
-            if not dbKey:match("^%d+$") then
-                goto continue
+        -- Only process pure numeric keys (item IDs)
+        if dbKey:match("^%d+$") then
+            local itemID = tonumber(dbKey)
+            if itemID then
+                -- Skip if already indexed
+                if not (DESource.itemIndex and DESource.itemIndex[itemID]) then
+                    -- Get item info (name, class, quality, link)
+                    local name, link, quality, _, _, typeID, _, _, _ = C_Item.GetItemInfo(itemID)
+                    if name then
+                        -- Only index disenchantable items: Armor or Weapon, Uncommon+
+                        local isDEable = (typeID == Enum.ItemClass.Armor or typeID == Enum.ItemClass.Weapon)
+                        local uncommonQuality = Enum.ItemQuality.Good or Enum.ItemQuality.Uncommon
+                        isDEable = isDEable and (quality == uncommonQuality or quality == Enum.ItemQuality.Rare or quality == Enum.ItemQuality.Epic)
+
+                        if isDEable then
+                            -- Get detailed item level
+                            local itemLevel = 0
+                            if link then
+                                itemLevel = (C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo)(link) or 0
+                            end
+
+                            -- Get price from Auctionator
+                            local price = db:GetPrice(dbKey)
+
+                            -- Initialize index if needed
+                            if not DESource.itemIndex then
+                                DESource.itemIndex = {}
+                            end
+
+                            DESource.itemIndex[itemID] = {
+                                itemID = itemID,
+                                name = name,
+                                link = link,
+                                classID = typeID,
+                                quality = quality,
+                                itemLevel = itemLevel,
+                                price = price,
+                            }
+                            indexed = indexed + 1
+                        end
+                    end
+                end
             end
         end
-
-        local itemID = tonumber(dbKey)
-        if not itemID then goto continue end
-
-        -- Skip if already indexed
-        if DESource.itemIndex and DESource.itemIndex[itemID] then
-            goto continue
-        end
-
-        -- Get item info (name, class, quality, link)
-        -- C_Item.GetItemInfo returns: name, link, quality, ilvl, minLevel, type, subType, stackCount, equipLoc
-        local name, link, quality, _, _, typeID, subTypeID, _, _ = C_Item.GetItemInfo(itemID)
-        if not name then
-            -- Item info not cached yet — skip, will retry next time
-            goto continue
-        end
-
-        -- Only index disenchantable items: Armor or Weapon, Uncommon+
-        local isDEable = (typeID == Enum.ItemClass.Armor or typeID == Enum.ItemClass.Weapon)
-        local uncommonQuality = Enum.ItemQuality.Good or Enum.ItemQuality.Uncommon
-        isDEable = isDEable and (quality == uncommonQuality or quality == Enum.ItemQuality.Rare or quality == Enum.ItemQuality.Epic)
-
-        if not isDEable then
-            goto continue
-        end
-
-        -- Get detailed item level
-        local itemLevel = 0
-        if link then
-            itemLevel = (C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo)(link) or 0
-        end
-
-        -- Get price from Auctionator
-        local price = db:GetPrice(dbKey)
-
-        -- Initialize index if needed
-        if not DESource.itemIndex then
-            DESource.itemIndex = {}
-        end
-
-        DESource.itemIndex[itemID] = {
-            itemID = itemID,
-            name = name,
-            link = link,
-            classID = typeID,
-            quality = quality,
-            itemLevel = itemLevel,
-            price = price,
-        }
-        indexed = indexed + 1
-
-        ::continue::
     end
 
     DESource:Debug("Indexed " .. indexed .. " DE items out of " .. count .. " total in DB")
@@ -234,8 +216,6 @@ function DESource:GetItemsForMaterial(matItemID)
 
     -- For each source range (class/quality/ilvl), find matching items in our index
     for _, source in ipairs(DESource.reverseTable[matItemID]) do
-        local uncommonQuality = Enum.ItemQuality.Good or Enum.ItemQuality.Uncommon
-
         -- Find all indexed items matching this source's class/quality/ilvl range
         for itemID, itemData in pairs(DESource.itemIndex) do
             if itemData.classID == source.classID and
@@ -243,7 +223,6 @@ function DESource:GetItemsForMaterial(matItemID)
                itemData.itemLevel >= source.itemLevelMin and
                itemData.itemLevel <= source.itemLevelMax then
 
-                -- Calculate chance for this specific item
                 local chance = source.chance
                 local quantity = source.quantity
                 local expectedValue = nil
@@ -285,7 +264,7 @@ function DESource:CountMaterials()
     if not DESource.reverseTable then return 0 end
     local count = 0
     for _ in pairs(DESource.reverseTable) do
-        count = count +1
+        count = count + 1
     end
     return count
 end
@@ -343,23 +322,19 @@ end
 function DESource:BuyItem(itemIndex)
     if not itemIndex then return end
 
-    -- We need to find the auction listing for this item
-    -- and place a buyout bid
     local view = "list"
     local numItems = GetNumAuctionItems(view)
 
     for index = 1, numItems do
-        local name, _, stackCount, _, _, _, _, minBid, _, buyoutPrice, _ = GetAuctionItemInfo(view, index)
+        local _, _, _, _, _, _, _, _, _, _, buyoutPrice, _ = GetAuctionItemInfo(view, index)
         local link = GetAuctionItemLink(view, index)
 
         if link and itemIndex.link and
            Auctionator.Search and Auctionator.Search.GetCleanItemLink and
            Auctionator.Search.GetCleanItemLink(link) == Auctionator.Search.GetCleanItemLink(itemIndex.link) then
-            -- Found the listing — place buyout
-            local stackPrice = buyoutPrice
-            if stackPrice and stackPrice > 0 then
-                PlaceAuctionBid(view, index, stackPrice)
-                DESource:Print("Bought: " .. (itemIndex.name or "?") .. " for " .. DESource:FormatMoney(stackPrice))
+            if buyoutPrice and buyoutPrice > 0 then
+                PlaceAuctionBid(view, index, buyoutPrice)
+                DESource:Print("Bought: " .. (itemIndex.name or "?") .. " for " .. DESource:FormatMoney(buyoutPrice))
             end
             return
         end
