@@ -17,21 +17,18 @@
     </Scripts>
 
     <Frames>
-      <!-- Material dropdown -->
       <Frame parentKey="MatDropdown" inherits="UIDropDownMenuTemplate">
         <Anchors>
           <Anchor point="TOPLEFT" relativePoint="TOPLEFT" x="14" y="-42"/>
         </Anchors>
       </Frame>
 
-      <!-- Sort dropdown -->
       <Frame parentKey="SortDropdown" inherits="UIDropDownMenuTemplate">
         <Anchors>
           <Anchor point="TOPLEFT" relativePoint="TOPLEFT" x="280" y="-42"/>
         </Anchors>
       </Frame>
 
-      <!-- Refresh button -->
       <Button parentKey="RefreshButton" inherits="UIPanelDynamicResizeButtonTemplate" text="REFRESH">
         <Anchors>
           <Anchor point="TOPRIGHT" relativePoint="TOPRIGHT" x="0" y="28"/>
@@ -41,7 +38,6 @@
         </Scripts>
       </Button>
 
-      <!-- Scroll frame for results -->
       <ScrollFrame parentKey="ScrollFrame" inherits="UIPanelScrollFrameTemplate">
         <Anchors>
           <Anchor point="TOPLEFT" relativePoint="TOPLEFT" x="10" y="-90"/>
@@ -49,7 +45,7 @@
         </Anchors>
         <Frames>
           <Frame parentKey="Content">
-            <Size x="660" y="1"/>
+            <Size x="680" y="1"/>
           </Frame>
         </Frames>
       </ScrollFrame>
