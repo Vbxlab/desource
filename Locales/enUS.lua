@@ -17,6 +17,7 @@ L.enUS = {
     noResults       = "No items found for this material",
     noAuctionator   = "Auctionator is required but not loaded.",
     noAuctionData   = "No auction data. Run an Auctionator scan first.",
+    indexing        = "Indexing",
 
     -- Column headers
     colItemName     = "Item",
@@ -65,6 +66,7 @@ L.frFR = {
     noResults       = "Aucun objet trouvé pour ce composant",
     noAuctionator   = "Auctionator est requis mais n'est pas chargé.",
     noAuctionData   = "Pas de données d'hôtel des ventes. Lancez un scan Auctionator d'abord.",
+    indexing        = "Indexation…",
 
     colItemName     = "Objet",
     colItemClass    = "Type",
@@ -108,6 +110,7 @@ L.deDE = {
     noResults       = "Keine Gegenstände für dieses Material gefunden",
     noAuctionator   = "Auctionator wird benötigt, ist aber nicht geladen.",
     noAuctionData   = "Keine Auktionsdaten. Führen Sie zuerst einen Auctionator-Scan durch.",
+    indexing        = "Indizierung…",
 
     colItemName     = "Gegenstand",
     colItemClass    = "Typ",
@@ -151,6 +154,7 @@ L.itIT = {
     noResults       = "Nessun oggetto trovato per questo materiale",
     noAuctionator   = "Auctionator è richiesto ma non caricato.",
     noAuctionData   = "Nessun dato d'asta. Esegui prima una scansione Auctionator.",
+    indexing        = "Indicizzazione…",
 
     colItemName     = "Oggetto",
     colItemClass    = "Tipo",
@@ -194,6 +198,7 @@ L.esES = {
     noResults       = "No se encontraron objetos para este material",
     noAuctionator   = "Auctionator es necesario pero no está cargado.",
     noAuctionData   = "Sin datos de subasta. Ejecuta un escaneo de Auctionator primero.",
+    indexing        = "Indexando…",
 
     colItemName     = "Objeto",
     colItemClass    = "Tipo",

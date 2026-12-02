@@ -233,8 +233,10 @@ function DESource:RefreshResults()
 
     local results = self:GetItemsForMaterial(matID)
     if #results == 0 then
-        -- Distinguish between "no items in DB" and "no items for this material"
-        if not self.itemIndex or not next(self.itemIndex) then
+        -- Check if indexing is still in progress
+        if DESource.pendingQueue and #DESource.pendingQueue > 0 then
+            self.mainFrame.Status:SetText(DESource:T("indexing") .. "...")
+        elseif not self.itemIndex or not next(self.itemIndex) then
             self.mainFrame.Status:SetText(self:T("noAuctionData"))
         else
             self.mainFrame.Status:SetText(self:T("noResults"))
