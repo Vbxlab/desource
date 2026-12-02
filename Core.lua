@@ -96,7 +96,6 @@ function DESource:BuildItemIndex()
                         local name, link, quality, _, _, typeID, _, _, _ = C_Item.GetItemInfo(itemID)
                         if name and typeID then
                             DESource:TryIndexItem(itemID, name, link, quality, typeID)
-                            print("|cFF66CCFF[DESource]|r Indexed: " .. name .. " (" .. typeID .. ")")
                         else
                             local item = Item:CreateFromItemID(itemID)
                             if item and not item:IsItemEmpty() then
@@ -104,11 +103,10 @@ function DESource:BuildItemIndex()
                                     local n, l, q, _, _, t, _, _, _ = C_Item.GetItemInfo(itemID)
                                     if n and t then
                                         DESource:TryIndexItem(itemID, n, l, q, t)
-                                        print("|cFF66CCFF[DESource]|r Async indexed: " .. n .. " (" .. t .. ")")
                                     end
                                 end)
                             else
-                                print("|cFF66CCFF[DESource]|r Item " .. itemID .. " does not exist")
+                                DESource:Debug("Item " .. itemID .. " does not exist")
                             end
                         end
                     end
@@ -118,7 +116,15 @@ function DESource:BuildItemIndex()
                 if #DESource.pendingQueue == 0 then
                     self:Hide()
                     DESource:Debug("Indexing complete")
-                    print("|cFF66CCFF[DESource]|r Indexing complete — " .. DESource:CountIndexed() .. " items indexed")
+                    local deCount = 0
+                    if DESource.itemIndex then
+                        for _, item in pairs(DESource.itemIndex) do
+                            if item.classID == Enum.ItemClass.Armor or item.classID == Enum.ItemClass.Weapon then
+                                deCount = deCount + 1
+                            end
+                        end
+                    end
+                    print("|cFF66CCFF[DESource]|r Indexing complete: " .. DESource:CountIndexed() .. " items (" .. deCount .. " disenchantable)")
                     if DESource.mainFrame and DESource.mainFrame:IsShown() then
                         DESource:RefreshResults()
                     end
