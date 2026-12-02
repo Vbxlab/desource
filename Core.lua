@@ -187,23 +187,17 @@ function DESource:StartNextSearch()
     local source = searchState.currentSources[searchState.currentIndex]
     if not source then return end
     searchState.currentPage = 0
-    -- Use Auctionator's wrapper instead of raw QueryAuctionItems (which may be nil)
-    if Auctionator and Auctionator.AH and Auctionator.AH.QueryAuctionItems then
-        Auctionator.AH.QueryAuctionItems({
-            searchString = "",
-            minLevel = source.itemLevelMin,
-            maxLevel = source.itemLevelMax,
-            quality = source.quality,
-            isExact = false,
-            itemClassFilters = source.classID == Enum.ItemClass.Armor and {1, nil, nil} or {2, nil, nil},
-        })
+    -- Use raw QueryAuctionItems (Blizzard API, available when AH is open)
+    -- Auctionator.AH wrapper is NOT available in Forever (Source_LegacyAH not loaded)
+    if QueryAuctionItems then
+        QueryAuctionItems("", source.itemLevelMin, source.itemLevelMax, 0, nil, source.quality, false, false,
+            source.classID == Enum.ItemClass.Armor and {1, nil, nil} or {2, nil, nil})
     else
-        -- Fallback: try raw QueryAuctionItems
-        if QueryAuctionItems then
-            QueryAuctionItems("", source.itemLevelMin, source.itemLevelMax, 0, nil, source.quality, false, false,
-                source.classID == Enum.ItemClass.Armor and {1, nil, nil} or {2, nil, nil})
+        -- AH not open yet, retry in 0.5s
+        if C_Timer then
+            C_Timer.After(0.5, function() DESource:StartNextSearch() end)
         else
-            DESource:Print("AH search not available")
+            DESource:Print("AH not available")
             searchState.running = false
         end
     end
@@ -214,16 +208,7 @@ function DESource:StartNextSearchPage()
     if not source then return end
     local page = (searchState.currentPage or 0) + 1
     searchState.currentPage = page
-    if Auctionator and Auctionator.AH and Auctionator.AH.QueryAuctionItems then
-        Auctionator.AH.QueryAuctionItems({
-            searchString = "",
-            minLevel = source.itemLevelMin,
-            maxLevel = source.itemLevelMax,
-            quality = source.quality,
-            isExact = false,
-            itemClassFilters = source.classID == Enum.ItemClass.Armor and {1, nil, nil} or {2, nil, nil},
-        })
-    elseif QueryAuctionItems then
+    if QueryAuctionItems then
         QueryAuctionItems("", source.itemLevelMin, source.itemLevelMax, page, nil, source.quality, false, false,
             source.classID == Enum.ItemClass.Armor and {1, nil, nil} or {2, nil, nil})
     end
