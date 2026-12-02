@@ -44,6 +44,7 @@ end)
 -- to avoid freezing the client.
 
 function DESource:BuildItemIndex()
+    if not DESource then return end
     if not DESource:IsAuctionatorLoaded() then return end
     local db = Auctionator.Database
     if not db then return end
@@ -411,7 +412,7 @@ end
 function DESource:CountIndexed()
     if not DESource.itemIndex then return 0 end
     local count = 0
-    for _ in pairs(DEource.itemIndex) do
+    for _ in pairs(DESource.itemIndex) do
         count = count + 1
     end
     return count
