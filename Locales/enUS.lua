@@ -27,6 +27,7 @@ L.enUS = {
     colMatPrice     = "Mat Price",
     colItemPrice    = "Item Price",
     colProfit       = "Profit",
+    search          = "Search",
 
     -- Item classes
     armor           = "Armor",
@@ -71,6 +72,7 @@ L.frFR = {
     colMatPrice     = "Prix Compos",
     colItemPrice    = "Prix Objet",
     colProfit       = "Profit",
+    search          = "Rechercher",
 
     armor           = "Armure",
     weapon          = "Arme",
@@ -111,6 +113,7 @@ L.deDE = {
     colMatPrice     = "Mat Preis",
     colItemPrice    = "Gegenstand Preis",
     colProfit       = "Gewinn",
+    search          = "Suchen",
 
     armor           = "Rüstung",
     weapon          = "Waffe",
@@ -151,6 +154,7 @@ L.itIT = {
     colMatPrice     = "Prezzo Mat",
     colItemPrice    = "Prezzo Oggetto",
     colProfit       = "Profitto",
+    search          = "Cerca",
 
     armor           = "Armatura",
     weapon          = "Arma",
@@ -191,6 +195,7 @@ L.esES = {
     colMatPrice     = "Precio Mat",
     colItemPrice    = "Precio Objeto",
     colProfit       = "Beneficio",
+    search          = "Buscar",
 
     armor           = "Armadura",
     weapon          = "Arma",

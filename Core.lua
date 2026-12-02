@@ -29,10 +29,6 @@ end)
 -- Source structure (Auctionator.Constants.DisenchantingProbability):
 --   [classID][quality] = array of entries
 --   each entry: {itemLevelMin, itemLevelMax, chance%, quantity, matItemID, chance%, quantity, matItemID, ...}
---
--- We build: DESource.reverseTable[matItemID] = array of {
---   classID, quality, itemLevelMin, itemLevelMax, chance, quantity
--- }
 
 function DESource:BuildReverseTable()
     if self.reverseTable ~= nil then return end
@@ -47,10 +43,8 @@ function DESource:BuildReverseTable()
     for classID, qualityTable in pairs(probTable) do
         for quality, entries in pairs(qualityTable) do
             for _, entry in ipairs(entries) do
-                -- entry format: {ilvlMin, ilvlMax, chance1, qty1, matID1, chance2, qty2, matID2, ...}
                 local ilvlMin = entry[1]
                 local ilvlMax = entry[2]
-                -- Iterate over material groups (starting at index 3, groups of 3)
                 for i = 3, #entry, 3 do
                     local chance = entry[i]
                     local quantity = entry[i + 1]
@@ -76,7 +70,6 @@ function DESource:BuildReverseTable()
     self:Debug("Reverse table built with " .. self:CountMaterials() .. " materials")
 end
 
--- Count unique materials in reverse table
 function DESource:CountMaterials()
     if not self.reverseTable then return 0 end
     local count = 0
@@ -86,7 +79,22 @@ function DESource:CountMaterials()
     return count
 end
 
--- Get sorted list of material itemIDs with names
+-- Get localized item name. Tries client API first (localized), falls back to Auctionator's English table.
+function DESource:GetItemName(itemID)
+    -- C_Item.GetItemInfo returns name as first value (localized to client language)
+    local name = C_Item.GetItemInfo(itemID)
+    if name then return name end
+
+    -- Fallback: Auctionator's English name table
+    if Auctionator and Auctionator.Constants and Auctionator.Constants.DisenchantingItemName then
+        name = Auctionator.Constants.DisenchantingItemName[itemID]
+        if name then return name end
+    end
+
+    return "Item #" .. itemID
+end
+
+-- Get sorted list of material itemIDs with localized names
 function DESource:GetMaterialList()
     self:BuildReverseTable()
     if not self.reverseTable then return {} end
@@ -96,18 +104,7 @@ function DESource:GetMaterialList()
     for matItemID, sources in pairs(self.reverseTable) do
         if not seen[matItemID] then
             seen[matItemID] = true
-            -- Get name from Auctionator's DisenchantingItemName or from item API
-            local name = nil
-            if Auctionator.Constants.DisenchantingItemName then
-                name = Auctionator.Constants.DisenchantingItemName[matItemID]
-            end
-            if not name then
-                -- Try C_Item.GetItemInfo (returns name as first value)
-                name = C_Item.GetItemInfo(matItemID)
-            end
-            if not name then
-                name = "Item #" .. matItemID
-            end
+            local name = self:GetItemName(matItemID)
             table.insert(mats, {
                 itemID = matItemID,
                 name = name,
@@ -116,7 +113,6 @@ function DESource:GetMaterialList()
         end
     end
 
-    -- Sort by name
     table.sort(mats, function(a, b)
         return a.name:lower() < b.name:lower()
     end)
@@ -135,15 +131,11 @@ function DESource:GetSourcesForMaterial(matItemID)
     local matPrice = self:GetAuctionPrice(matItemID)
 
     for _, source in ipairs(self.reverseTable[matItemID]) do
-        -- Calculate expected value per disenchant
-        -- expectedMatValue = chance% * quantity * matPrice / 100
         local expectedValue = nil
         if matPrice then
             expectedValue = math.floor(source.chance * source.quantity * matPrice / 100)
         end
 
-        -- For items, we can't know the exact item price without a specific item,
-        -- but we can show the expected material value per DE attempt
         table.insert(results, {
             classID = source.classID,
             quality = source.quality,
@@ -157,7 +149,6 @@ function DESource:GetSourcesForMaterial(matItemID)
         })
     end
 
-    -- Sort by expected value (descending) by default
     table.sort(results, function(a, b)
         return (a.expectedValue or 0) > (b.expectedValue or 0)
     end)
@@ -167,7 +158,6 @@ end
 
 -- Quality name mapping
 function DESource:GetQualityName(quality)
-    -- On vanilla/Forever, Enum.ItemQuality.Good may not exist; Uncommon is the green quality
     local uncommonQuality = Enum.ItemQuality.Good or Enum.ItemQuality.Uncommon
     if quality == uncommonQuality then
         return self:T("uncommon"), "|cFF1EFF00"
@@ -187,6 +177,34 @@ function DESource:GetClassName(classID)
         return self:T("weapon")
     end
     return tostring(classID)
+end
+
+-- Build an Auctionator search string for a source
+-- Returns a query string that can be used with Auctionator's shopping search
+function DESource:GetSearchQuery(source)
+    -- We need to search for items of a specific class, quality, and item level range
+    -- Auctionator's search supports text queries, so we construct one
+    -- that filters by quality color name and level range
+    local className = self:GetClassName(source.classID)
+    local qualityName = self:GetQualityName(source.quality)
+    -- Build a search like: "Armor Uncommon 46-50" — Auctionator will match items
+    -- The quality filter in Auctionator search handles quality names
+    return className
+end
+
+-- Build Auctionator advanced search filters
+-- Returns parameters for Auctionator.API.v1.MultiSearchAdvanced or similar
+function DESource:GetSearchFilters(source)
+    local className = self:GetClassName(source.classID)
+    local qualityName, qualityColor = self:GetQualityName(source.quality)
+
+    return {
+        classID = source.classID,
+        quality = source.quality,
+        itemLevelMin = source.itemLevelMin,
+        itemLevelMax = source.itemLevelMax,
+        text = className,
+    }
 end
 
 -- Sort results by selected criteria

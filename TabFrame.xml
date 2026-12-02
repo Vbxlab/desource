@@ -27,7 +27,7 @@
       <!-- Sort dropdown -->
       <Frame parentKey="SortDropdown" inherits="UIDropDownMenuTemplate">
         <Anchors>
-          <Anchor point="TOPLEFT" relativePoint="TOPLEFT" x="300" y="-42"/>
+          <Anchor point="TOPLEFT" relativePoint="TOPLEFT" x="280" y="-42"/>
         </Anchors>
       </Frame>
 
@@ -49,7 +49,7 @@
         </Anchors>
         <Frames>
           <Frame parentKey="Content">
-            <Size x="640" y="1"/>
+            <Size x="660" y="1"/>
           </Frame>
         </Frames>
       </ScrollFrame>
@@ -69,7 +69,7 @@
         </FontString>
         <FontString parentKey="SortLabel" inherits="GameFontNormal" text="">
           <Anchors>
-            <Anchor point="TOPLEFT" relativePoint="TOPLEFT" x="300" y="-28"/>
+            <Anchor point="TOPLEFT" relativePoint="TOPLEFT" x="280" y="-28"/>
           </Anchors>
         </FontString>
         <FontString parentKey="Status" inherits="GameFontNormal" text="">
