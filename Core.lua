@@ -1,5 +1,5 @@
 -- DESource - Core
--- On-demand AH search approach: when user selects a material,
+-- On-demand AH search: when user selects a material,
 -- query the AH for disenchantable items matching each DE source range.
 
 local f = CreateFrame("Frame")
@@ -18,8 +18,58 @@ f:SetScript("OnEvent", function(self, event, arg1)
     end
 end)
 
+-- === Helpers (defined first so they exist when called) ===
+
+function DESource:GetItemName(itemID)
+    local name = C_Item.GetItemInfo(itemID)
+    if name then return name end
+    if Auctionator and Auctionator.Constants and Auctionator.Constants.DisenchantingItemName then
+        name = Auctionator.Constants.DisenchantingItemName[itemID]
+        if name then return name end
+    end
+    return "Item #" .. itemID
+end
+
+function DESource:GetBestPrice(itemID)
+    local price = self:GetAHDBPrice(itemID)
+    if price then return price end
+    return self:GetAuctionPrice(itemID)
+end
+
+function DESource:GetAHDBPrice(itemID)
+    if not AuctionDB then return nil end
+    local houses = {"Alliance", "Horde", "Neutral"}
+    for _, house in ipairs(houses) do
+        local p = AuctionDB:LastPrice(itemID, house)
+        if p and p[2] and p[2] > 0 then
+            return p[2]
+        end
+    end
+    return nil
+end
+
+function DESource:GetQualityName(quality)
+    local uncommonQuality = Enum.ItemQuality.Good or Enum.ItemQuality.Uncommon
+    if quality == uncommonQuality then
+        return DESource:T("uncommon"), "|cFF1EFF00"
+    elseif quality == Enum.ItemQuality.Rare then
+        return DESource:T("rare"), "|cFF0070DD"
+    elseif quality == Enum.ItemQuality.Epic then
+        return DESource:T("epic"), "|cFFA335EE"
+    end
+    return tostring(quality), "|cFFFFFFFF"
+end
+
+function DESource:GetClassName(classID)
+    if classID == Enum.ItemClass.Armor then
+        return DESource:T("armor")
+    elseif classID == Enum.ItemClass.Weapon then
+        return DESource:T("weapon")
+    end
+    return tostring(classID)
+end
+
 -- === Reverse DE Table ===
--- Map: materialItemID -> sources {classID, quality, ilvlMin, ilvlMax, chance, quantity}
 
 function DESource:BuildReverseTable()
     if DESource.reverseTable ~= nil then return end
@@ -81,15 +131,12 @@ function DESource:GetMaterialList()
 end
 
 -- === AH Search ===
--- When user selects a material, query the AH for each source range.
--- QueryAuctionItems is throttled, so we queue searches and
--- process results via AUCTION_ITEM_LIST_UPDATE.
 
 local searchState = {
     running = false,
-    currentSources = nil,  -- array of source ranges to search
+    currentSources = nil,
     currentIndex = 0,
-    results = {},         -- accumulated results
+    results = {},
     matItemID = nil,
     matPrice = nil,
 }
@@ -100,7 +147,6 @@ resultsFrame:Hide()
 
 resultsFrame:SetScript("OnEvent", function(self, event)
     if not searchState.running then return end
-    -- Collect current page results
     local numItems = GetNumAuctionItems("list")
     for index = 1, numItems do
         local name, _, stackCount, _, _, _, _, minBid, _, buyoutPrice, _, _, _, quality, _ = GetAuctionItemInfo("list", index)
@@ -115,21 +161,17 @@ resultsFrame:SetScript("OnEvent", function(self, event)
             })
         end
     end
-    -- Check if we have more pages or more source ranges to search
-    local onLastPage = numItems < 50  -- vanilla AH returns max 50 per page
+    local onLastPage = numItems < 50
     if onLastPage then
-        -- Move to next source range or finish
         searchState.currentIndex = searchState.currentIndex + 1
         if searchState.currentIndex <= #searchState.currentSources then
             DESource:StartNextSearch()
         else
-            -- All searches done, show results
             searchState.running = false
             self:Hide()
             DESource:DisplaySearchResults()
         end
     else
-        -- Request next page of current search
         DESource:StartNextSearchPage()
     end
 end)
@@ -137,24 +179,9 @@ end)
 function DESource:StartNextSearch()
     local source = searchState.currentSources[searchState.currentIndex]
     if not source then return end
-
-    -- Build QueryAuctionItems parameters for this source range
-    local classID = source.classID
-    local quality = source.quality
-    local ilvlMin = source.itemLevelMin
-    local ilvlMax = source.itemLevelMax
-
-    -- Get class/subclass filters from Auctionator's category system
-    local itemClassFilters = nil
-    if classID == Enum.ItemClass.Armor then
-        itemClassFilters = {1, nil, nil}  -- class 1 = Armor
-    elseif classID == Enum.ItemClass.Weapon then
-        itemClassFilters = {2, nil, nil}  -- class 2 = Weapon
-    end
-
-    -- QueryAuctionItems(searchString, minLevel, maxLevel, page, nil, quality, false, isExact, itemClassFilters)
-    -- quality is passed but Blizzard API ignores it; we filter quality locally
-    QueryAuctionItems("", ilvlMin, ilvlMax, 0, nil, quality, false, false, itemClassFilters)
+    searchState.currentPage = 0
+    QueryAuctionItems("", source.itemLevelMin, source.itemLevelMax, 0, nil, source.quality, false, false,
+        source.classID == Enum.ItemClass.Armor and {1, nil, nil} or {2, nil, nil})
 end
 
 function DESource:StartNextSearchPage()
@@ -166,33 +193,25 @@ function DESource:StartNextSearchPage()
         source.classID == Enum.ItemClass.Armor and {1, nil, nil} or {2, nil, nil})
 end
 
--- Start a full search for a material
 function DESource:SearchForMaterial(matItemID)
     DESource:BuildReverseTable()
     if not DESource.reverseTable or not DESource.reverseTable[matItemID] then
-        DESource:Print(DESource:T("noResults"))
         return
     end
-
     searchState.running = true
     searchState.results = {}
     searchState.matItemID = matItemID
     searchState.matPrice = DESource:GetBestPrice(matItemID)
     searchState.currentSources = DESource.reverseTable[matItemID]
     searchState.currentIndex = 1
-    searchState.currentPage = 0
     resultsFrame:Show()
     DESource:StartNextSearch()
 end
 
--- Display search results in the UI
 function DESource:DisplaySearchResults()
-    -- Build results list for UI
     local uiResults = {}
     for _, raw in ipairs(searchState.results) do
-        -- Filter by quality (Blizzard API ignores quality filter)
         local source = nil
-        -- Find matching source range for this item's quality/ilvl
         for _, src in ipairs(DESource.reverseTable[searchState.matItemID] or {}) do
             if raw.quality == src.quality then
                 source = src
@@ -222,7 +241,6 @@ function DESource:DisplaySearchResults()
             })
         end
     end
-    -- Sort by buyout price ascending (cheapest first)
     table.sort(uiResults, function(a, b)
         return (a.buyoutPrice or 0) < (b.buyoutPrice or 0)
     end)
@@ -230,63 +248,7 @@ function DESource:DisplaySearchResults()
     if DESource.mainFrame and DESource.mainFrame:IsShown() then
         DESource:RefreshResults()
     end
-    -- Print summary
     print("|cFF66CCFF[DESource]|r Search complete: " .. #uiResults .. " items found")
-end
-
--- === Helpers ===
-
-function DESource:IsAHDBLoaded()
-    return AuctionDB ~= nil
-end
-
-function DESource:GetAHDBPrice(itemID)
-    if not self:IsAHDBLoaded() then return nil end
-    local houses = {"Alliance", "Horde", "Neutral"}
-    for _, house in ipairs(houses) do
-        local p = AuctionDB:LastPrice(itemID, house)
-        if p and p[2] and p[2] > 0 then
-            return p[2]
-        end
-    end
-    return nil
-end
-
-function DESource:GetBestPrice(itemID)
-    local price = self:GetAHDBPrice(itemID)
-    if price then return price end
-    return self:GetAuctionPrice(itemID)
-end
-
-function DESource:GetItemName(itemID)
-    local name = C_Item.GetItemInfo(itemID)
-    if name then return name end
-    if Auctionator and Auctionator.Constants and Auctionator.Constants.DisenchantingItemName then
-        name = Auctionator.Constants.DisenchantingItemName[itemID]
-        if name then return name end
-    end
-    return "Item #" .. itemID
-end
-
-function DESource:GetQualityName(quality)
-    local uncommonQuality = Enum.ItemQuality.Good or Enum.ItemQuality.Uncommon
-    if quality == uncommonQuality then
-        return DESource:T("uncommon"), "|cFF1EFF00"
-    elseif quality == Enum.ItemQuality.Rare then
-        return DESource:T("rare"), "|cFF0070DD"
-    elseif quality == Enum.ItemQuality.Epic then
-        return DESource:T("epic"), "|cFFA335EE"
-    end
-    return tostring(quality), "|cFFFFFFFF"
-end
-
-function DESource:GetClassName(classID)
-    if classID == Enum.ItemClass.Armor then
-        return DESource:T("armor")
-    elseif classID == Enum.ItemClass.Weapon then
-        return DESource:T("weapon")
-    end
-    return tostring(classID)
 end
 
 function DESource:SortResults(results, sortBy)
@@ -302,12 +264,11 @@ function DESource:SortResults(results, sortBy)
             local bProfit = (b.expectedValue or 0) - (b.buyoutPrice or 0)
             return aProfit > bProfit
         end)
-    else -- "itemPrice" / default: cheapest first
+    else
         table.sort(results, function(a, b) return (a.buyoutPrice or 0) < (b.buyoutPrice or 0) end)
     end
 end
 
--- Buy an item at auction
 function DESource:BuyItem(itemIndex)
     if not itemIndex then return end
     local numItems = GetNumAuctionItems("list")
