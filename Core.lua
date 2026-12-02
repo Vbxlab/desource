@@ -6,8 +6,18 @@ f:RegisterEvent("ADDON_LOADED")
 f:RegisterEvent("PLAYER_LOGOUT")
 f:RegisterEvent("AUCTION_HOUSE_SHOW")
 
-local scanListener = CreateFrame("Frame")
-scanListener:Hide()
+local scanListener = {}
+scanListener.ReceiveEvent = function(self, eventName, ...)
+    if eventName == Auctionator.AH.Events.ScanResultsUpdate then
+        local results, gotAllResults = ...
+        if gotAllResults then
+            DESource:BuildItemIndex()
+            if DESource.mainFrame and DESource.mainFrame:IsShown() then
+                DESource:RefreshResults()
+            end
+        end
+    end
+end
 
 f:SetScript("OnEvent", function(self, event, arg1)
     if event == "ADDON_LOADED" and arg1 == "DESource" then
@@ -21,17 +31,6 @@ f:SetScript("OnEvent", function(self, event, arg1)
             Auctionator.EventBus:Register(scanListener, {
                 Auctionator.AH.Events.ScanResultsUpdate,
             })
-            scanListener:SetScript("OnEvent", function(self, eventName, ...)
-                if eventName == Auctionator.AH.Events.ScanResultsUpdate then
-                    local results, gotAllResults = ...
-                    if gotAllResults then
-                        DESource:BuildItemIndex()
-                        if DESource.mainFrame and DESource.mainFrame:IsShown() then
-                            DESource:RefreshResults()
-                        end
-                    end
-                end
-            end)
         end
     elseif event == "AUCTION_HOUSE_SHOW" then
         DESource:BuildItemIndex()
@@ -189,28 +188,79 @@ function DESource:GetMaterialList()
     DESource:BuildReverseTable()
     if not DESource.reverseTable then return {} end
 
-    local mats = {}
-    local seen = {}
+    -- Ensure material names are loaded (async if needed)
+    DESource:LoadMaterialNames()
+
+    if not DESource.matList then return {} end
+    return DESource.matList
+end
+
+-- Load material names progressively (GetItemInfo is async)
+function DESource:LoadMaterialNames()
+    DESource:BuildReverseTable()
+    if not DESource.reverseTable then return end
+    if not DESource.matList then DESource.matList = {} end
+    if not DESource.matPending then DESource.matPending = {} end
+
+    local BATCH = 100
+    local processed = 0
     for matItemID, sources in pairs(DESource.reverseTable) do
-        if not seen[matItemID] then
-            seen[matItemID] = true
+        if not DESource.matList[matItemID] then
+            local name = C_Item.GetItemInfo(matItemID)
+            if name then
+                DESource.matList[matItemID] = {
+                    itemID = matItemID,
+                    name = name,
+                    sourceCount = #sources,
+                }
+            else
+                -- Not cached, queue for async load
+                if not DESource.matPending[matItemID] then
+                    DESource.matPending[matItemID] = #sources
+                    local item = Item:CreateFromItemID(matItemID)
+                    if item and not item:IsItemEmpty() then
+                        item:ContinueOnItemLoad(function()
+                            local n = C_Item.GetItemInfo(matItemID)
+                            if n then
+                                DESource.matList[matItemID] = {
+                                    itemID = matItemID,
+                                    name = n,
+                                    sourceCount = DESource.matPending[matItemID],
+                                }
+                                DESource.matPending[matItemID] = nil
+                                if DESource.mainFrame and DESource.mainFrame:IsShown() then
+                                    DESource:PopulateMaterialDropdown()
+                                    DESource:RefreshResults()
+                                end
+                            end
+                        end)
+                    end
+                end
+            end
+            processed = processed + 1
+            if processed >= BATCH then break end
+        end
+    end
+
+    -- If still pending, the async callbacks will update matList
+    -- Build initial list from what we have
+    for matItemID, sources in pairs(DESource.reverseTable) do
+        if not DESource.matList[matItemID] then
             local name = DESource:GetItemName(matItemID)
-            table.insert(mats, {
+            DESource.matList[matItemID] = {
                 itemID = matItemID,
                 name = name,
                 sourceCount = #sources,
-            })
+            }
         end
     end
 
     -- Sort by price descending
-    table.sort(mats, function(a, b)
+    table.sort(DESource.matList, function(a, b)
         local aPrice = DESource:GetBestPrice(a.itemID) or 0
         local bPrice = DESource:GetBestPrice(b.itemID) or 0
         return aPrice > bPrice
     end)
-
-    return mats
 end
 
 -- === Find items for a material ===
