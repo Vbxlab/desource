@@ -1,0 +1,83 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+  <Frame
+    name="DESourceTabFrameTemplate"
+    mixin="DESourceTabFrameMixin"
+    virtual="true"
+    parentKey="DESourceTabFrame"
+    hidden="true"
+  >
+    <Anchors>
+      <Anchor point="TOP"/>
+      <Anchor point="LEFT" x="4"/>
+      <Anchor point="BOTTOMRIGHT" relativePoint="BOTTOMRIGHT" x="-4" y="27" />
+    </Anchors>
+    <Scripts>
+      <OnLoad method="OnLoad"/>
+      <OnShow method="OnShow"/>
+    </Scripts>
+
+    <Frames>
+      <!-- Material dropdown -->
+      <Frame parentKey="MatDropdown" inherits="UIDropDownMenuTemplate">
+        <Anchors>
+          <Anchor point="TOPLEFT" relativePoint="TOPLEFT" x="14" y="-42"/>
+        </Anchors>
+      </Frame>
+
+      <!-- Sort dropdown -->
+      <Frame parentKey="SortDropdown" inherits="UIDropDownMenuTemplate">
+        <Anchors>
+          <Anchor point="TOPLEFT" relativePoint="TOPLEFT" x="300" y="-42"/>
+        </Anchors>
+      </Frame>
+
+      <!-- Refresh button -->
+      <Button parentKey="RefreshButton" inherits="UIPanelDynamicResizeButtonTemplate" text="REFRESH">
+        <Anchors>
+          <Anchor point="TOPRIGHT" relativePoint="TOPRIGHT" x="0" y="28"/>
+        </Anchors>
+        <Scripts>
+          <OnClick>self:GetParent():Refresh()</OnClick>
+        </Scripts>
+      </Button>
+
+      <!-- Scroll frame for results -->
+      <ScrollFrame parentKey="ScrollFrame" inherits="UIPanelScrollFrameTemplate">
+        <Anchors>
+          <Anchor point="TOPLEFT" relativePoint="TOPLEFT" x="10" y="-90"/>
+          <Anchor point="BOTTOMRIGHT" relativePoint="BOTTOMRIGHT" x="-30" y="10"/>
+        </Anchors>
+        <Frames>
+          <Frame parentKey="Content">
+            <Size x="640" y="1"/>
+          </Frame>
+        </Frames>
+      </ScrollFrame>
+    </Frames>
+
+    <Layers>
+      <Layer level="OVERLAY">
+        <FontString parentKey="Title" inherits="GameFontNormalLarge" text="DESource">
+          <Anchors>
+            <Anchor point="TOPLEFT" relativePoint="TOPLEFT" x="10" y="-10"/>
+          </Anchors>
+        </FontString>
+        <FontString parentKey="MatLabel" inherits="GameFontNormal" text="">
+          <Anchors>
+            <Anchor point="TOPLEFT" relativePoint="TOPLEFT" x="14" y="-28"/>
+          </Anchors>
+        </FontString>
+        <FontString parentKey="SortLabel" inherits="GameFontNormal" text="">
+          <Anchors>
+            <Anchor point="TOPLEFT" relativePoint="TOPLEFT" x="300" y="-28"/>
+          </Anchors>
+        </FontString>
+        <FontString parentKey="Status" inherits="GameFontNormal" text="">
+          <Anchors>
+            <Anchor point="BOTTOMLEFT" relativePoint="BOTTOMLEFT" x="14" y="8"/>
+          </Anchors>
+        </FontString>
+      </Layer>
+    </Layers>
+  </Frame>
+</Ui>

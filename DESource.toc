@@ -1,0 +1,21 @@
+## Interface: 16001
+## Title: DESource
+## Notes: Find items to disenchant for specific materials (requires Auctionator)
+## Author: Vincent
+## Version: 0.1.0
+## RequiredDeps: Auctionator
+## SavedVariables: DESourceDB
+## IconTexture: Interface\Icons\INV_Enchant_Dust
+
+# Locale files (load before core)
+Locales/enUS.lua
+Locales/frFR.lua
+Locales/deDE.lua
+Locales/itIT.lua
+Locales/esES.lua
+
+# Core files (load order matters)
+Init.lua
+Core.lua
+TabFrame.xml
+UI.lua
