@@ -13,6 +13,10 @@ f:RegisterEvent("ADDON_LOADED")
 f:RegisterEvent("PLAYER_LOGOUT")
 f:RegisterEvent("AUCTION_HOUSE_SHOW")
 
+-- Listen to Auctionator's EventBus for scan completion
+local scanListener = CreateFrame("Frame")
+scanListener:Hide()
+
 f:SetScript("OnEvent", function(self, event, arg1)
     if event == "ADDON_LOADED" and arg1 == "DESource" then
         DESource:InitDB()
@@ -20,6 +24,27 @@ f:SetScript("OnEvent", function(self, event, arg1)
 
         if not DESource:IsAuctionatorLoaded() then
             DESource:Print(DESource:T("noAuctionator"))
+        end
+
+        -- Register on Auctionator's EventBus to listen for scan completion
+        if Auctionator and Auctionator.EventBus then
+            Auctionator.EventBus:RegisterSource(scanListener, "DESourceScanListener")
+            Auctionator.EventBus:Register(scanListener, {
+                Auctionator.AH.Events.ScanResultsUpdate,
+            })
+            scanListener:SetScript("OnEvent", function(self, eventName, ...)
+                if eventName == Auctionator.AH.Events.ScanResultsUpdate then
+                    local results, gotAllResults = ...
+                    if gotAllResults then
+                        -- Scan is complete, build our index
+                        DESource:BuildItemIndex()
+                        -- Refresh UI if it's open
+                        if DESource.mainFrame and DESource.mainFrame:IsShown() then
+                            DESource:RefreshResults()
+                        end
+                    end
+                end
+            end)
         end
 
     elseif event == "AUCTION_HOUSE_SHOW" then
