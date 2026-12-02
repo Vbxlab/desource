@@ -81,28 +81,27 @@ function DESourceTabFrameMixin:Refresh()
 end
 
 -- === Register tab with Auctionator ===
--- Runs after Auctionator loads its Tabs system
+-- Since RequiredDeps: Auctionator, Auctionator.Tabs is already available
+-- when DESource loads. Register directly, like Collectionator does.
 
-local registerFrame = CreateFrame("Frame")
-registerFrame:RegisterEvent("ADDON_LOADED")
-registerFrame:SetScript("OnEvent", function(self, event, addonName)
-    if event == "ADDON_LOADED" and addonName == "Auctionator" then
-        if Auctionator and Auctionator.Tabs and Auctionator.Tabs.Register then
-            Auctionator.Tabs.Register({
-                name = "DESource",
-                textLabel = "DESource",
-                tabTemplate = "DESourceTabFrameTemplate",
-                tabHeader = "DESource",
-                tabFrameName = "DESourceTabFrame",
-                tabOrder = 10,
-            })
-            DESource:Debug("Registered DESource tab with Auctionator")
-        else
-            DESource:Debug("Auctionator.Tabs.Register not available")
-        end
-        self:UnregisterEvent("ADDON_LOADED")
+function DESource:RegisterAuctionatorTab()
+    if Auctionator and Auctionator.Tabs and Auctionator.Tabs.Register then
+        Auctionator.Tabs.Register({
+            name = "DESource",
+            textLabel = "DESource",
+            tabTemplate = "DESourceTabFrameTemplate",
+            tabHeader = "DESource",
+            tabFrameName = "DESourceTabFrame",
+            tabOrder = 10,
+        })
+        self:Debug("Registered DESource tab with Auctionator")
+    else
+        self:Print(self:T("noAuctionator"))
     end
-end)
+end
+
+-- Call registration at load time (Auctionator is already loaded due to RequiredDeps)
+DESource:RegisterAuctionatorTab()
 
 -- === Result line creation ===
 
