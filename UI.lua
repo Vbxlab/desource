@@ -245,7 +245,9 @@ function DESource:RefreshResults()
             line.itemData = result
             line.copyBtn:Show()
             line.copyBtn:SetScript("OnClick", function()
-                DESource:ShowCopyPopup(result.name or "?")
+                if result.name and C_Copy then
+                    C_Copy(result.name)
+                end
             end)
             line:Show()
         else
@@ -278,54 +280,3 @@ function DESource:BuyItem(itemData)
     DESource:Print("Item not found: " .. (itemData.name or "?"))
 end
 
--- === Copy Popup ===
-function DESource:ShowCopyPopup(itemName)
-    if not itemName then return end
-
-    local popup = CreateFrame("Frame", "DESourceCopyPopup", UIParent, "BasicFrameTemplateWithInset")
-    popup:SetSize(300, 120)
-    popup:SetPoint("CENTER")
-    popup:SetMovable(true)
-    popup:EnableMouse(true)
-    popup:SetFrameStrata("DIALOG")
-
-    -- Title
-    popup.title = popup:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    popup.title:SetPoint("TOP", popup, "TOP", 0, -10)
-    popup.title:SetText(DESource:T("copy"))
-
-    -- Item name
-    popup.nameText = popup:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    popup.nameText:SetPoint("TOP", popup, "TOP", 0, -35)
-    popup.nameText:SetText(itemName)
-
-    -- Copy button
-    popup.copyBtn = CreateFrame("Button", nil, popup, "UIPanelButtonTemplate")
-    popup.copyBtn:SetSize(100, 22)
-    popup.copyBtn:SetPoint("BOTTOMRIGHT", popup, "BOTTOM", -10, 10)
-    popup.copyBtn:SetText(DESource:T("copy"))
-    popup.copyBtn:SetScript("OnClick", function()
-        -- Try C_Copy first (modern API), fallback to chat insert
-        if C_Copy then
-            C_Copy(itemName)
-        else
-            local editBox = ChatFrame1EditBox
-            if editBox then
-                editBox:Insert(itemName)
-                editBox:HighlightText()
-            end
-        end
-        popup:Hide()
-    end)
-
-    -- Close button
-    popup.closeBtn = CreateFrame("Button", nil, popup, "UIPanelButtonTemplate")
-    popup.closeBtn:SetSize(80, 22)
-    popup.closeBtn:SetPoint("BOTTOMLEFT", popup, "BOTTOM", 10, 10)
-    popup.closeBtn:SetText(CLOSE or "Close")
-    popup.closeBtn:SetScript("OnClick", function()
-        popup:Hide()
-    end)
-
-    popup:Show()
-end
