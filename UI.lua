@@ -210,7 +210,7 @@ function DESource:RefreshResults()
     end
 
     -- If index is still building, show status
-    if indexState and indexState.building then
+    if DESource.indexState and DESource.indexState.building then
         self.mainFrame.Status:SetText(DESource:T("indexing") .. "...")
         for _, line in ipairs(self.mainFrame.lines) do line:Hide() end
         return
@@ -220,7 +220,7 @@ function DESource:RefreshResults()
     if #results == 0 then
         if not DESource.reverseTable or not next(DESource.reverseTable) then
             self.mainFrame.Status:SetText(self:T("noAuctionator"))
-        elseif not indexState.indexed or not next(indexState.indexed) then
+        elseif not DESource.indexState.indexed or not next(DESource.indexState.indexed) then
             self.mainFrame.Status:SetText(DESource:T("indexing") .. "...")
         else
             self.mainFrame.Status:SetText(self:T("noResults"))
@@ -252,7 +252,12 @@ function DESource:RefreshResults()
             line.profitCell:SetText(profit and profitColor .. self:FormatMoney(profit) .. "|r" or "---")
 
             line.itemData = result
-            line.buyBtn:Show()
+            if PlaceAuctionBid then
+                line.buyBtn:Show()
+                line.buyBtn:SetText(DESource:T("buy"))
+            else
+                line.buyBtn:Hide()
+            end
             line:Show()
         else
             line:Hide()

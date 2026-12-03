@@ -71,7 +71,7 @@ end
 
 -- GetItemInfo (async but works for cached items)
 -- Forever returns 16 values: pos3=quality, pos4=itemLevel, pos6=itemClass (STRING)
--- Returns {quality, itemLevel, classString} or nil if not cached
+-- Returns {quality, itemLevel, classString, name, link} or nil if not cached
 function DESource:GetItemInfoSync(itemID)
     if not C_Item.GetItemInfo then return nil end
     local info = {C_Item.GetItemInfo(itemID)}
@@ -79,8 +79,10 @@ function DESource:GetItemInfoSync(itemID)
     local quality = info[3]
     local itemLevel = info[4]
     local classString = info[6]
+    local name = info[1]
+    local link = info[2]
     if not quality or not classString then return nil end
-    return {quality = quality, itemLevel = itemLevel, classString = classString}
+    return {quality = quality, itemLevel = itemLevel, classString = classString, name = name, link = link}
 end
 
 -- === Reverse DE Table ===
@@ -146,7 +148,7 @@ end
 
 -- === Item Index ===
 
-local indexState = {
+DESource.indexState = {
     building = false,
     pending = {},
     indexed = {},
@@ -156,14 +158,14 @@ local indexFrame = CreateFrame("Frame")
 indexFrame:Hide()
 
 indexFrame:SetScript("OnUpdate", function(self, elapsed)
-    if not indexState.building then return end
+    if not DESource.indexState.building then return end
     self.elapsed = (self.elapsed or 0) + elapsed
     if self.elapsed >= 0.05 then
         self.elapsed = 0
         local processed = 0
-        while #indexState.pending > 0 and processed < 30 do
-            local itemID = table.remove(indexState.pending, 1)
-            if itemID and not indexState.indexed[itemID] then
+        while #DESource.indexState.pending > 0 and processed < 30 do
+            local itemID = table.remove(DESource.indexState.pending, 1)
+            if itemID and not DESource.indexState.indexed[itemID] then
                 local info = DESource:GetItemInfoSync(itemID)
                 if info and info.classString then
                     local classString = info.classString
@@ -177,8 +179,10 @@ indexFrame:SetScript("OnUpdate", function(self, elapsed)
                         if quality == uncommonQuality or quality == Enum.ItemQuality.Rare or quality == Enum.ItemQuality.Epic then
                             local classID = isArmor and Enum.ItemClass.Armor or Enum.ItemClass.Weapon
                             local price = DESource:GetBestPrice(itemID)
-                            indexState.indexed[itemID] = {
+                            DESource.indexState.indexed[itemID] = {
                                 itemID = itemID,
+                                name = info.name,
+                                link = info.link,
                                 classID = classID,
                                 quality = quality,
                                 itemLevel = itemLevel,
@@ -190,9 +194,9 @@ indexFrame:SetScript("OnUpdate", function(self, elapsed)
             end
             processed = processed + 1
         end
-        if #indexState.pending == 0 then
+        if #DESource.indexState.pending == 0 then
             self:Hide()
-            indexState.building = false
+            DESource.indexState.building = false
             print("|cFF66CCFF[DESource]|r Index complete: " .. DESource:CountIndexed() .. " items")
             if DESource.mainFrame and DESource.mainFrame:IsShown() then
                 DESource:RefreshResults()
@@ -202,9 +206,9 @@ indexFrame:SetScript("OnUpdate", function(self, elapsed)
 end)
 
 function DESource:CountIndexed()
-    if not indexState.indexed then return 0 end
+    if not DESource.indexState.indexed then return 0 end
     local count = 0
-    for _ in pairs(indexState.indexed) do
+    for _ in pairs(DESource.indexState.indexed) do
         count = count + 1
     end
     return count
@@ -216,9 +220,9 @@ function DESource:BuildItemIndex()
     if not db then return end
     if db:GetItemCount() == 0 then return end
 
-    if not indexState.collected then
-        indexState.collected = true
-        indexState.pending = {}
+    if not DESource.indexState.collected then
+        DESource.indexState.collected = true
+        DESource.indexState.pending = {}
         local seen = {}
         for dbKey, _ in pairs(db.db) do
             local itemID = nil
@@ -232,13 +236,13 @@ function DESource:BuildItemIndex()
             end
             if itemID and not seen[itemID] then
                 seen[itemID] = true
-                table.insert(indexState.pending, itemID)
+                table.insert(DESource.indexState.pending, itemID)
             end
         end
     end
 
-    if #indexState.pending > 0 and not indexState.building then
-        indexState.building = true
+    if #DESource.indexState.pending > 0 and not DESource.indexState.building then
+        DESource.indexState.building = true
         indexFrame:Show()
     end
 end
@@ -252,7 +256,7 @@ function DESource:GetSourcesForMaterial(matItemID)
     if not DESource.reverseTable or not DESource.reverseTable[matItemID] then
         return {}
     end
-    if not indexState.indexed then
+    if not DESource.indexState.indexed then
         return {}
     end
 
@@ -260,7 +264,7 @@ function DESource:GetSourcesForMaterial(matItemID)
     local matPrice = DESource:GetBestPrice(matItemID)
 
     for _, source in ipairs(DESource.reverseTable[matItemID]) do
-        for itemID, itemData in pairs(indexState.indexed) do
+        for itemID, itemData in pairs(DESource.indexState.indexed) do
             if itemData.classID == source.classID and
                itemData.quality == source.quality and
                itemData.itemLevel >= source.itemLevelMin and
@@ -271,6 +275,8 @@ function DESource:GetSourcesForMaterial(matItemID)
                 end
                 table.insert(results, {
                     itemID = itemID,
+                    name = itemData.name,
+                    link = itemData.link,
                     classID = source.classID,
                     quality = source.quality,
                     itemLevel = itemData.itemLevel,
