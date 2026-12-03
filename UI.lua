@@ -246,16 +246,7 @@ function DESource:RefreshResults()
             line.copyBtn:Show()
             line.copyBtn:SetScript("OnClick", function()
                 if result.name then
-                    if C_Copy then
-                        C_Copy(result.name)
-                    else
-                        local editBox = ChatFrame1EditBox
-                        if editBox then
-                            editBox:Insert(result.name)
-                            editBox:HighlightText()
-                            ChatFrame1:Show()
-                        end
-                    end
+                    DESource:Print(result.name)
                 end
             end)
             line:Show()
