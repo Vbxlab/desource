@@ -1,7 +1,6 @@
 -- DESource - Core
--- Price database approach: scan Auctionator's price DB, filter items by DE source ranges.
--- Uses C_Item.GetItemInfoInstant (sync) to get item class/quality/ilvl.
--- No QueryAuctionItems (nil in Forever), no GetItemInfo (async/never caches).
+-- Price database approach: scan Auctionator price DB, filter by DE source ranges.
+-- Uses GetItemInfo (async, works for cached items) with string class comparison.
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
@@ -70,20 +69,18 @@ function DESource:GetClassName(classID)
     return tostring(classID)
 end
 
--- Build a minimal item link from an item ID for GetItemInfoInstant
-function DESource:BuildItemLink(itemID)
-    return "item:" .. itemID .. ":0:0:0:0:0:0:0:0:0"
-end
-
--- Get item info synchronously via GetItemInfoInstant
--- Returns: itemID, name, quality, itemLevel, minLevel, classID, subClassID, ...
--- or nil if item not in cache (but caches it for next call)
+-- GetItemInfo (async but works for cached items)
+-- Forever returns 16 values: pos3=quality, pos4=itemLevel, pos6=itemClass (STRING)
+-- Returns {quality, itemLevel, classString} or nil if not cached
 function DESource:GetItemInfoSync(itemID)
-    local link = self:BuildItemLink(itemID)
-    if not C_Item.GetItemInfoInstant then return nil end
-    local info = {C_Item.GetItemInfoInstant(link)}
+    if not C_Item.GetItemInfo then return nil end
+    local info = {C_Item.GetItemInfo(itemID)}
     if #info == 0 then return nil end
-    return info
+    local quality = info[3]
+    local itemLevel = info[4]
+    local classString = info[6]
+    if not quality or not classString then return nil end
+    return {quality = quality, itemLevel = itemLevel, classString = classString}
 end
 
 -- === Reverse DE Table ===
@@ -148,9 +145,6 @@ function DESource:GetMaterialList()
 end
 
 -- === Item Index ===
--- Scan Auctionator price DB, filter disenchantable items by DE source ranges.
--- Uses GetItemInfoInstant (sync) for class/quality/ilvl.
--- Built progressively with OnUpdate batching.
 
 local indexState = {
     building = false,
@@ -170,27 +164,27 @@ indexFrame:SetScript("OnUpdate", function(self, elapsed)
         while #indexState.pending > 0 and processed < 30 do
             local itemID = table.remove(indexState.pending, 1)
             if itemID and not indexState.indexed[itemID] then
-                -- GetItemInfoInstant is sync — returns info or nil
                 local info = DESource:GetItemInfoSync(itemID)
-                if info and #info > 0 then
-                    local classID = info[6]  -- Enum.ItemClass
-                    local quality = info[3]   -- Enum.ItemQuality
-                    local itemLevel = info[4] or 0
-                    local name = info[2] or ("Item #" .. itemID)
-                    -- Only index disenchantable items
-                    local uncommonQuality = Enum.ItemQuality.Good or Enum.ItemQuality.Uncommon
-                    local isDEable = (classID == Enum.ItemClass.Armor or classID == Enum.ItemClass.Weapon)
-                    isDEable = isDEable and (quality == uncommonQuality or quality == Enum.ItemQuality.Rare or quality == Enum.ItemQuality.Epic)
-                    if isDEable then
-                        local price = DESource:GetBestPrice(itemID)
-                        indexState.indexed[itemID] = {
-                            itemID = itemID,
-                            name = name,
-                            classID = classID,
-                            quality = quality,
-                            itemLevel = itemLevel,
-                            price = price,
-                        }
+                if info and info.classString then
+                    local classString = info.classString
+                    local quality = info.quality
+                    local itemLevel = info.itemLevel or 0
+                    local isArmor = (classString == "Armure" or classString == "Armor")
+                    local isWeapon = (classString == "Arme" or classString == "Weapon")
+                    local isDEable = isArmor or isWeapon
+                    if isDEable and quality then
+                        local uncommonQuality = Enum.ItemQuality.Good or Enum.ItemQuality.Uncommon
+                        if quality == uncommonQuality or quality == Enum.ItemQuality.Rare or quality == Enum.ItemQuality.Epic then
+                            local classID = isArmor and Enum.ItemClass.Armor or Enum.ItemClass.Weapon
+                            local price = DESource:GetBestPrice(itemID)
+                            indexState.indexed[itemID] = {
+                                itemID = itemID,
+                                classID = classID,
+                                quality = quality,
+                                itemLevel = itemLevel,
+                                price = price,
+                            }
+                        end
                     end
                 end
             end
@@ -199,7 +193,6 @@ indexFrame:SetScript("OnUpdate", function(self, elapsed)
         if #indexState.pending == 0 then
             self:Hide()
             indexState.building = false
-            DESource:Debug("Index complete: " .. DESource:CountIndexed() .. " items")
             print("|cFF66CCFF[DESource]|r Index complete: " .. DESource:CountIndexed() .. " items")
             if DESource.mainFrame and DESource.mainFrame:IsShown() then
                 DESource:RefreshResults()
@@ -223,7 +216,6 @@ function DESource:BuildItemIndex()
     if not db then return end
     if db:GetItemCount() == 0 then return end
 
-    -- Collect all item IDs from price DB (numeric keys and gr: keys)
     if not indexState.collected then
         indexState.collected = true
         indexState.pending = {}
@@ -243,10 +235,8 @@ function DESource:BuildItemIndex()
                 table.insert(indexState.pending, itemID)
             end
         end
-        DESource:Debug("Collected " .. #indexState.pending .. " item IDs")
     end
 
-    -- Start or resume indexing
     if #indexState.pending > 0 and not indexState.building then
         indexState.building = true
         indexFrame:Show()
@@ -254,7 +244,6 @@ function DESource:BuildItemIndex()
 end
 
 -- === Get items for a material ===
--- Cross-reference DE source ranges with item index.
 
 function DESource:GetSourcesForMaterial(matItemID)
     DESource:BuildReverseTable()
@@ -282,7 +271,6 @@ function DESource:GetSourcesForMaterial(matItemID)
                 end
                 table.insert(results, {
                     itemID = itemID,
-                    name = itemData.name,
                     classID = source.classID,
                     quality = source.quality,
                     itemLevel = itemData.itemLevel,
