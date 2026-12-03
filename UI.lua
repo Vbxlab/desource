@@ -252,12 +252,20 @@ function DESource:RefreshResults()
             line.profitCell:SetText(profit and profitColor .. self:FormatMoney(profit) .. "|r" or "---")
 
             line.itemData = result
-            if PlaceAuctionBid then
-                line.buyBtn:Show()
-                line.buyBtn:SetText(DESource:T("buy"))
-            else
-                line.buyBtn:Hide()
-            end
+            -- Copy button: copies item name to chat for pasting in AH search
+            line.buyBtn:Show()
+            line.buyBtn:SetText(DESource:T("copy"))
+            line.buyBtn:SetScript("OnClick", function()
+                if result.name then
+                    -- Insert item name into chat edit box for easy copy
+                    local editBox = ChatFrame1EditBox
+                    if editBox then
+                        editBox:Insert(result.name)
+                        editBox:HighlightText()
+                        ChatFrame1:Show()
+                    end
+                end
+            end)
             line:Show()
         else
             line:Hide()

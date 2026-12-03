@@ -30,6 +30,7 @@ L.enUS = {
     colItemPrice     = "Item Price",
     colProfit         = "Profit",
     buy              = "Buy",
+    copy             = "Copy",
 
     -- Item classes
     armor           = "Armor",
@@ -78,6 +79,7 @@ L.frFR = {
     colItemPrice     = "Prix Objet",
     colProfit         = "Profit",
     buy              = "Acheter",
+    copy             = "Copier",
 
     armor           = "Armure",
     weapon          = "Arme",
@@ -122,6 +124,7 @@ L.deDE = {
     colItemPrice     = "Gegenstand Preis",
     colProfit         = "Gewinn",
     buy              = "Kaufen",
+    copy             = "Kopieren",
 
     armor           = "Rüstung",
     weapon          = "Waffe",
@@ -166,6 +169,7 @@ L.itIT = {
     colItemPrice     = "Prezzo Oggetto",
     colProfit         = "Profitto",
     buy              = "Compra",
+    copy             = "Copia",
 
     armor           = "Armatura",
     weapon          = "Arma",
@@ -210,6 +214,7 @@ L.esES = {
     colItemPrice     = "Precio Objeto",
     colProfit         = "Beneficio",
     buy              = "Comprar",
+    copy             = "Copiar",
 
     armor           = "Armadura",
     weapon          = "Arma",
