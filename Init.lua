@@ -2,7 +2,7 @@
 -- Namespace, saved variables, defaults, localization, Auctionator detection
 
 DESource = DESource or {}
-DESource.version = "0.1.0"
+DESource.version = "0.2.0"
 
 -- Default settings
 DESource.defaults = {
