@@ -246,7 +246,7 @@ function DESource:RefreshResults()
             line.copyBtn:Show()
             line.copyBtn:SetScript("OnClick", function()
                 if result.name then
-                    DESource:Print(result.name)
+                    DESource:ShowCopyFrame(result.name)
                 end
             end)
             line:Show()
@@ -280,3 +280,39 @@ function DESource:BuyItem(itemData)
     DESource:Print("Item not found: " .. (itemData.name or "?"))
 end
 
+
+-- === Copy Frame ===
+function DESource:ShowCopyFrame(itemName)
+    if not itemName then return end
+
+    local frame = CreateFrame("Frame", "DESourceCopyFrame", UIParent, "BasicFrameTemplateWithInset")
+    frame:SetSize(350, 120)
+    frame:SetPoint("CENTER")
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:SetFrameStrata("DIALOG")
+
+    -- Title
+    frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    frame.title:SetPoint("TOP", frame, "TOP", 0, -10)
+    frame.title:SetText(DESource:T("copy"))
+
+    -- EditBox with item name (user can select and Ctrl+C to copy)
+    frame.editBox = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+    frame.editBox:SetSize(310, 24)
+    frame.editBox:SetPoint("CENTER", frame, "CENTER", 0, 0)
+    frame.editBox:SetText(itemName)
+    frame.editBox:SetAutoFocus(true)
+    frame.editBox:HighlightText()
+
+    -- Close button
+    frame.closeBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    frame.closeBtn:SetSize(80, 22)
+    frame.closeBtn:SetPoint("BOTTOM", frame, "BOTTOM", 0, 10)
+    frame.closeBtn:SetText(CLOSE or "Close")
+    frame.closeBtn:SetScript("OnClick", function()
+        frame:Hide()
+    end)
+
+    frame:Show()
+end
