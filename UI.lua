@@ -41,12 +41,10 @@ function DESourceTabFrameMixin:OnLoad()
     self.headers = {}
     self.headers.name     = CreateHeader(DESource:T("colItemName"), 10, 180)
     self.headers.ilvl     = CreateHeader(DESource:T("colItemLevel"), 190, 50)
-    self.headers.price    = CreateHeader(DESource:T("colItemLevel"), 240, 90)
+    self.headers.price    = CreateHeader(DESource:T("colItemPrice"), 240, 90)
     self.headers.chance   = CreateHeader(DESource:T("colChance"), 330, 60)
     self.headers.quantity  = CreateHeader(DESource:T("colQuantity"), 390, 40)
-    self.headers.matPrice = CreateHeader(DESource:T("colMatPrice"), 430, 90)
-    self.headers.profit   = CreateHeader(DESource:T("colProfit"), 520, 80)
-    self.headers.buy      = CreateHeader("", 600, 60)
+    self.headers.copy      = CreateHeader("", 430, 60)
 
     self.lines = {}
     for i = 1, MAX_LINES do
@@ -114,22 +112,24 @@ function DESource:CreateResultLine(parent, index)
         return cell
     end
 
-    line.nameCell     = CreateCell(8, 180)
-    line.ilvlCell     = CreateCell(190, 50, "CENTER")
-    line.priceCell    = CreateCell(240, 90)
-    line.chanceCell   = CreateCell(330, 60, "CENTER")
-    line.quantityCell  = CreateCell(390, 40, "CENTER")
-    line.matPriceCell  = CreateCell(430, 90)
-    line.profitCell    = CreateCell(520, 80)
-
-    line.buyBtn = CreateFrame("Button", nil, line)
-    line.buyBtn:SetSize(60, 18)
-    line.buyBtn:SetPoint("TOPLEFT", line, "TOPLEFT", 600, -3)
-    line.buyBtn:SetNormalFontObject("GameFontNormalSmall")
-    line.buyBtn:SetText(DESource:T("buy"))
-    line.buyBtn:SetScript("OnClick", function()
-        if line.itemData then
-            DESource:BuyItem(line.itemData)
+    line.nameCell     = CreateCell(8, 200)
+    line.ilvlCell     = CreateCell(200, 50, "CENTER")
+    line.priceCell    = CreateCell(250, 90)
+    line.chanceCell   = CreateCell(340, 60, "CENTER")
+    line.quantityCell  = CreateCell(400, 40, "CENTER")
+    line.copyBtn = CreateFrame("Button", nil, line)
+    line.copyBtn:SetSize(60, 18)
+    line.copyBtn:SetPoint("TOPLEFT", line, "TOPLEFT", 440, -3)
+    line.copyBtn:SetNormalFontObject("GameFontNormalSmall")
+    line.copyBtn:SetText(DESource:T("copy"))
+    line.copyBtn:SetScript("OnClick", function()
+        if line.itemData and line.itemData.name then
+            local editBox = ChatFrame1EditBox
+            if editBox then
+                editBox:Insert(line.itemData.name)
+                editBox:HighlightText()
+                ChatFrame1:Show()
+            end
         end
     end)
 
@@ -179,7 +179,7 @@ end
 
 function DESource:PopulateSortDropdown()
     if not self.mainFrame or not self.mainFrame.SortDropdown then return end
-    local sortOptions = {"profit", "itemPrice", "chance", "itemLevel", "matPrice"}
+    local sortOptions = {"itemPrice", "chance", "itemLevel"}
     UIDropDownMenu_Initialize(self.mainFrame.SortDropdown, function(frame, level, menuList)
         local info = UIDropDownMenu_CreateInfo()
         info.func = function(button)
@@ -195,7 +195,7 @@ function DESource:PopulateSortDropdown()
         end
     end)
     UIDropDownMenu_SetWidth(self.mainFrame.SortDropdown, 140)
-    local currentSort = self.db.sortBy or "profit"
+    local currentSort = self.db.sortBy or "itemPrice"
     UIDropDownMenu_SetText(self.mainFrame.SortDropdown, self:T("sortBy." .. currentSort))
 end
 
@@ -229,7 +229,7 @@ function DESource:RefreshResults()
         return
     end
 
-    local sortBy = self.db.sortBy or "profit"
+    local sortBy = self.db.sortBy or "itemPrice"
     self:SortResults(results, sortBy)
     self.mainFrame.ScrollFrame.Content:SetHeight(#results * SCROLL_LINE_HEIGHT)
 
@@ -242,30 +242,8 @@ function DESource:RefreshResults()
             line.priceCell:SetText(self:FormatMoney(result.price))
             line.chanceCell:SetText(string.format("%.1f%%", result.chance))
             line.quantityCell:SetText(tostring(result.quantity))
-            line.matPriceCell:SetText(self:FormatMoney(result.matPrice))
-
-            local profit = nil
-            if result.expectedValue and result.price then
-                profit = result.expectedValue - result.price
-            end
-            local profitColor = profit and profit > 0 and "|cFF00FF00" or "|cFFFF0000"
-            line.profitCell:SetText(profit and profitColor .. self:FormatMoney(profit) .. "|r" or "---")
-
             line.itemData = result
-            -- Copy button: copies item name to chat for pasting in AH search
-            line.buyBtn:Show()
-            line.buyBtn:SetText(DESource:T("copy"))
-            line.buyBtn:SetScript("OnClick", function()
-                if result.name then
-                    -- Insert item name into chat edit box for easy copy
-                    local editBox = ChatFrame1EditBox
-                    if editBox then
-                        editBox:Insert(result.name)
-                        editBox:HighlightText()
-                        ChatFrame1:Show()
-                    end
-                end
-            end)
+            line.copyBtn:Show()
             line:Show()
         else
             line:Hide()

@@ -303,8 +303,6 @@ function DESource:SortResults(results, sortBy)
         table.sort(results, function(a, b) return a.chance > b.chance end)
     elseif sortBy == "itemLevel" then
         table.sort(results, function(a, b) return a.itemLevel > b.itemLevel end)
-    elseif sortBy == "matPrice" then
-        table.sort(results, function(a, b) return (a.matPrice or 0) > (b.matPrice or 0) end)
     else
         table.sort(results, function(a, b) return (a.price or 0) < (b.price or 0) end)
     end
