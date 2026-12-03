@@ -1,6 +1,7 @@
 -- DESource - UI
 -- Tab in AH via Auctionator's tab system
--- Realtime AH search + buy button (vanilla API)
+-- Displays DE source ranges with material prices and expected value.
+-- No realtime AH search (QueryAuctionItems nil in Forever).
 
 local SCROLL_LINE_HEIGHT = 24
 local MAX_LINES = 25
@@ -38,14 +39,13 @@ function DESourceTabFrameMixin:OnLoad()
     end
 
     self.headers = {}
-    self.headers.name     = CreateHeader(DESource:T("colItemName"), 10, 180)
-    self.headers.ilvl     = CreateHeader(DESource:T("colItemLevel"), 190, 50)
-    self.headers.price    = CreateHeader(DESource:T("colItemPrice"), 240, 90)
-    self.headers.chance   = CreateHeader(DESource:T("colChance"), 330, 60)
-    self.headers.quantity  = CreateHeader(DESource:T("colQuantity"), 390, 40)
-    self.headers.matPrice = CreateHeader(DESource:T("colMatPrice"), 430, 90)
-    self.headers.profit   = CreateHeader(DESource:T("colProfit"), 520, 80)
-    self.headers.buy      = CreateHeader("", 600, 60)
+    self.headers.type     = CreateHeader(DESource:T("colItemClass"), 10, 80)
+    self.headers.quality  = CreateHeader(DESource:T("colQuality"), 90, 80)
+    self.headers.ilvl     = CreateHeader(DESource:T("colItemLevel"), 170, 60)
+    self.headers.chance   = CreateHeader(DESource:T("colChance"), 230, 60)
+    self.headers.quantity  = CreateHeader(DESource:T("colQuantity"), 290, 40)
+    self.headers.matPrice = CreateHeader(DESource:T("colMatPrice"), 330, 90)
+    self.headers.expected = CreateHeader(DESource:T("colProfit"), 420, 90)
 
     self.lines = {}
     for i = 1, MAX_LINES do
@@ -87,22 +87,14 @@ end
 DESource:RegisterAuctionatorTab()
 
 function DESource:CreateResultLine(parent, index)
-    local line = CreateFrame("Button", nil, parent)
+    local line = CreateFrame("Frame", nil, parent)
     line:SetSize(680, SCROLL_LINE_HEIGHT)
-    line:RegisterForClicks("AnyUp")
 
     if index % 2 == 0 then
         line.bg = line:CreateTexture(nil, "BACKGROUND")
         line.bg:SetAllPoints()
         line.bg:SetColorTexture(0.15, 0.15, 0.15, 0.3)
     end
-
-    local highlight = line:CreateTexture(nil, "HIGHLIGHT")
-    highlight:SetAllPoints()
-    highlight:SetColorTexture(0.3,0.6, 1.0, 0.15)
-    highlight:Hide()
-    line:SetScript("OnEnter", function() highlight:Show() end)
-    line:SetScript("OnLeave", function() highlight:Hide() end)
 
     local function CreateCell(x, width, justify)
         local cell = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -112,35 +104,13 @@ function DESource:CreateResultLine(parent, index)
         return cell
     end
 
-    line.nameCell     = CreateCell(8, 180)
-    line.ilvlCell     = CreateCell(190, 50, "CENTER")
-    line.priceCell    = CreateCell(240, 90)
-    line.chanceCell   = CreateCell(330, 60, "CENTER")
-    line.quantityCell  = CreateCell(390, 40, "CENTER")
-    line.matPriceCell  = CreateCell(430, 90)
-    line.profitCell    = CreateCell(520, 80)
-
-    line.buyBtn = CreateFrame("Button", nil, line)
-    line.buyBtn:SetSize(60, 18)
-    line.buyBtn:SetPoint("TOPLEFT", line, "TOPLEFT", 600, -3)
-    line.buyBtn:SetNormalFontObject("GameFontNormalSmall")
-    line.buyBtn:SetText(DESource:T("buy"))
-    line.buyBtn:SetScript("OnClick", function()
-        if line.itemData then
-            DESource:BuyItem(line.itemData)
-        end
-    end)
-
-    line:SetScript("OnEnter", function(self)
-        if line.itemData and line.itemData.link then
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetHyperlink(line.itemData.link)
-            GameTooltip:Show()
-        end
-    end)
-    line:SetScript("OnLeave", function()
-        GameTooltip:Hide()
-    end)
+    line.typeCell     = CreateCell(8, 80)
+    line.qualityCell  = CreateCell(88, 80)
+    line.ilvlCell     = CreateCell(168, 60, "CENTER")
+    line.chanceCell   = CreateCell(228, 60, "CENTER")
+    line.quantityCell  = CreateCell(288, 40, "CENTER")
+    line.matPriceCell  = CreateCell(328, 90)
+    line.expectedCell  = CreateCell(418, 90)
 
     line:Hide()
     return line
@@ -155,7 +125,7 @@ function DESource:PopulateMaterialDropdown()
             self.db.selectedMaterial = button.value.itemID
             self:Save()
             UIDropDownMenu_SetText(self.mainFrame.MatDropdown, button.value.name)
-            DESource:SearchForMaterial(button.value.itemID)
+            DESource:RefreshResults()
         end
         for _, mat in ipairs(mats) do
             info.text = mat.name .. " (" .. mat.sourceCount .. ")"
@@ -177,7 +147,7 @@ end
 
 function DESource:PopulateSortDropdown()
     if not self.mainFrame or not self.mainFrame.SortDropdown then return end
-    local sortOptions = {"profit", "itemPrice", "chance", "itemLevel", "matPrice"}
+    local sortOptions = {"profit", "chance", "itemLevel", "matPrice"}
     UIDropDownMenu_Initialize(self.mainFrame.SortDropdown, function(frame, level, menuList)
         local info = UIDropDownMenu_CreateInfo()
         info.func = function(button)
@@ -207,14 +177,7 @@ function DESource:RefreshResults()
         return
     end
 
-    -- If search is running, show status
-    if searchState and searchState.running then
-        self.mainFrame.Status:SetText(DESource:T("indexing") .. "...")
-        for _, line in ipairs(self.mainFrame.lines) do line:Hide() end
-        return
-    end
-
-    local results = DESource.searchResults or {}
+    local results = self:GetSourcesForMaterial(matID)
     if #results == 0 then
         if not DESource.reverseTable or not next(DESource.reverseTable) then
             self.mainFrame.Status:SetText(self:T("noAuctionator"))
@@ -232,23 +195,18 @@ function DESource:RefreshResults()
     for i, line in ipairs(self.mainFrame.lines) do
         local result = results[i]
         if result then
-            local _, qualityColor = self:GetQualityName(result.quality)
-            line.nameCell:SetText(qualityColor .. "|H" .. (result.link or "") .. "|h" .. (result.name or "?") .. "|h|r")
-            line.ilvlCell:SetText(tostring(result.itemLevel or "?"))
-            line.priceCell:SetText(self:FormatMoney(result.buyoutPrice))
+            local typeName = self:GetClassName(result.classID)
+            local qualityName, qualityColor = self:GetQualityName(result.quality)
+            local ilvlRange = result.itemLevelMin .. "-" .. result.itemLevelMax
+
+            line.typeCell:SetText(typeName)
+            line.qualityCell:SetText(qualityColor .. qualityName .. "|r")
+            line.ilvlCell:SetText(ilvlRange)
             line.chanceCell:SetText(string.format("%.1f%%", result.chance))
             line.quantityCell:SetText(tostring(result.quantity))
             line.matPriceCell:SetText(self:FormatMoney(result.matPrice))
+            line.expectedCell:SetText(self:FormatMoney(result.expectedValue))
 
-            local profit = nil
-            if result.expectedValue and result.buyoutPrice then
-                profit = result.expectedValue - result.buyoutPrice
-            end
-            local profitColor = profit and profit > 0 and "|cFF00FF00" or "|cFFFF0000"
-            line.profitCell:SetText(profit and profitColor .. self:FormatMoney(profit) .. "|r" or "---")
-
-            line.itemData = result
-            line.buyBtn:Show()
             line:Show()
         else
             line:Hide()
